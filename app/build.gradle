@@ -30,8 +30,8 @@ android {
         applicationId "com.superdl.launcher"
         minSdk 26
         targetSdk 34
-        versionCode 162
-        versionName "1.92.0"
+        versionCode 163
+        versionName "1.93.0"
     }
 
     signingConfigs {
@@ -82,14 +82,18 @@ android {
             // hasznos, hogy a tesztelők is meggyőződhessenek a hibatűrésről —
             // a teszt-csomagot ezért a fejlesztői változatból adjuk ki.
             buildConfigField "boolean", "FEATURE_FAILURE_TEST", "false"
-            buildConfigField "boolean", "FEATURE_TELEGRAM", "false"
-            buildConfigField "int", "TELEGRAM_API_ID", "0"
-            buildConfigField "String", "TELEGRAM_API_HASH", '""'
+            buildConfigField "boolean", "FEATURE_TELEGRAM", "${telegramCredentialsValid && telegramNativePresent}"
+            buildConfigField "int", "TELEGRAM_API_ID", telegramCredentialsValid ? telegramApiId : '0'
+            buildConfigField "String", "TELEGRAM_API_HASH", telegramCredentialsValid ? "\"${telegramApiHash}\"" : '""'
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             if (keystorePropertiesFile.exists()) {
                 signingConfig signingConfigs.release
             }
         }
+    }
+
+    sourceSets {
+        release.jniLibs.srcDir 'src/debug/jniLibs'
     }
 
     compileOptions {
