@@ -840,6 +840,13 @@
             android:windowSoftInputMode="stateAlwaysVisible|adjustResize"
             android:theme="@style/Theme.SuperDL" />
 
+        <!-- Saját gesztusprofil: lista, létrehozás, küldés, átvétel. -->
+        <activity
+            android:name=".screenreader.GestureProfileActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.SuperDL" />
+
         <!-- Címkekezelő: a saját elnevezések listája, átnevezés, törlés. -->
         <activity
             android:name=".screenreader.LabelManagerActivity"

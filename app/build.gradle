@@ -9,7 +9,7 @@ if (keystorePropertiesFile.exists()) {
     keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
 }
 
-// Development credentials stay in a git-ignored local file. Release builds never embed them.
+// Telegram application credentials are supplied through a git-ignored file.
 def telegramPropertiesFile = rootProject.file('telegram.local.properties')
 def telegramProperties = new Properties()
 if (telegramPropertiesFile.exists()) {
@@ -30,8 +30,8 @@ android {
         applicationId "com.superdl.launcher"
         minSdk 26
         targetSdk 34
-        versionCode 157
-        versionName "1.89.0"
+        versionCode 162
+        versionName "1.92.0"
     }
 
     signingConfigs {

@@ -1,5 +1,45 @@
 # SuperDL — OLVASD EL ELŐSZÖR (AI asszisztensnek)
 
+> **2026-11-29: KIADVA – Android 1.92.0 (versionCode 162).** A felhasználó kérte a nyilvános kiadást. GitHub: https://github.com/korosmezeydavid/SuperDL-Android/releases/tag/v1.92.0 . A `SuperDL.apk` és a `SuperDL-1.92.0.apk` SHA-256 értéke: `2f4d424cfb4e2cf2d3d64d44244b15bc9f6f058479ce14a8e235473544c46edd`. Aláíró tanúsítvány SHA-256: `782163f7d6a0ec3e343eef94e2aa0e443b4e5684fac050b89e4c20163a1e6f6e`, ugyanaz, mint az 1.89.0-nál. A nyilvános csomagban a Telegram ki van kapcsolva, a `libtdjsonjava` natív könyvtár nincs benne. Levéltervezet, nincs elküldve: `C:\Users\msn\Documents\2026nov28.txt`. A mobil frissítésjelző a Windows-tároló `mobil` ágának `verzio.json` fájlja.
+
+> **2026-11-23, Grok – hol a fa.** A fő Android-projekt ez a mappa: `C:\Users\msn\Documents\SuperDL-Android`. 2026-11-23-án egy megszakadt Fájlkezelős másolás az Audacity mappát érintette, ezt a fő projektet nem. A gépen maradt, a `G:\Saját meghajtó\visszaállítás\2026nov` mentésbe nem került, és oda nem kell írni. Az Audacity alatti `SuperDL-Android-atjaro`, `SuperDL-Android-atjaro-wifi`, `SuperDL-Android-gps-work` és `SuperDL-Android-istvan` munkapéldányok fájljai vissza lettek írva a gépre. A Windows-staféta: `C:\Users\msn\Documents\Audacity\SuperDownloader\HANDOFF.md` §6 eleje. Ezt a fát ne commitold és ne publikáld külön utasítás nélkül.
+
+> **2026-11-17, Codex – profilválasztó és élgesztus-visszajelzés.** A felhasználó az iPhone profilt sikeresen kipróbálta. A Képernyőolvasó menü Gesztusprofilok almenüjében külön választható a Super DL, TalkBack és iPhone profil. Fel/le választás, jobbra aktiválás. Az utolsó pont Gesztusprofil súgó, három profil szerinti felolvasással és a gyakorlók pontos elérésével. Az iPhone élgesztusok sikeresen elfogadott rendszerművelete után 450 ms késéssel elhangzik a cél neve. A gyakorló továbbra is a mozdulatot mondja be. A 15 meglévő célzott VoiceOver-teszt és az assembleDebug sikeres. APK SHA-256 B09B23ABD5AF98B9B1E660873F583913A2A91CA4E2E650E6FB0E17D49B7B0166. A felhasználó jóváhagyásával az Armor 24-re az adatmegőrző adb install -r telepítés sikeres. Ellenőrzött csomag com.superdl.launcher.debug, verzió 1.90.0 (158). Az új profilmenü és élgesztus-bemondás felhasználói próbája még szükséges.
+
+
+> **Hívószó: `telegramaccessible`.** A Telegram-kliens félretett mérföldkövei
+> és a folytatás feltételei a `TELEGRAMACCESSIBLE.md` fájlban vannak. Ez
+> munkahívószó, nem hitelesítési jelszó. A jelenlegi forrást és git-állapotot
+> folytatás előtt újra kell ellenőrizni.
+
+> **2026-10-17, TELEGRAM DEBUG UI.** A `TelegramActivity` a TDLib-belépési
+> állapotokat és az alap chat/lista/előzmény/küldési kéréseket a SuperDL saját
+> beszédű, gesztusos debug felületéhez kapcsolja. Célzott teszt és debug build
+> sikeres; az APK az Armor 24-re települt. Élő belépés, olvasás és üzenetküldés
+> még nem igazolt; a teljes állapotot a `TELEGRAMACCESSIBLE.md` rögzíti.
+
+> **2026-10-16, TELEGRAM HELYI FEJLESZTÉS.** A Telegram-kliens fókuszmegőrző,
+> küldés előtt jóváhagyást kérő navigációs magja és JSON-protokollja mellett a
+> hivatalos TDLib ARM64 natív könyvtára forrásból elkészült. A hivatalos Java-
+> kötés, natív fogadószál és debug-only API-konfiguráció a helyi debug APK-ban
+> van. A célzott JVM-teszt és `assembleDebug` sikeres; az APK natív tartalmát
+> ellenőriztük. **Ez még nem használható Telegram-kliens:** a bejelentkezési
+> állapotgép és a saját beszédű Activity nincs összekötve, élő belépés/üzenet
+> nem történt. A telefon ADB-n nem látszott. Részletek:
+> `TELEGRAMACCESSIBLE.md` és `TELEGRAM_MERFOLDKOVEK_2026-10-15.md`.
+> A debug APK-ba kerülő API-értékek miatt azt nem szabad nyilvánosan terjeszteni.
+> Nem került menübe, telefonra vagy kiadásba; push nem történt.
+
+> **2026-10-15, HELYI DEBUG – BKK megállólista.** A külön „BKK megállófigyelő”
+> főmenüpont helyett a közeli megálló műveletei között lehet a célmegálló
+> figyelését beállítani. A kiválasztott megálló járatai és felszállóhelye
+> előszűrtek, ha a GTFS-adatokban egyeznek. A közeli lista előbb a legközelebbi
+> megálló indulásait mondja. `testDebugUnitTest` és `assembleDebug` sikeres;
+> valós BKK-, hang- és GPS-próba még hátravan. Az élő indulások továbbra is a
+> FUTÁR-lekérdezésből érkeznek, a célmegálló-figyelés első megnyitása viszont
+> továbbra is statikus GTFS-letöltést igényelhet, tehát a teljes lassulás még
+> nincs megoldva. A telefonra nem telepítettük; kiadás és push nem történt.
+
 > **2026-10-09: KIADVA – Android 1.88.0 (versionCode 156).**
 > Forráscommit: `1699db8`; GitHub release: https://github.com/korosmezeydavid/SuperDL-Android/releases/tag/v1.88.0
 > A `SuperDL.apk` és a verziózott APK SHA-256 értéke:
@@ -549,3 +589,54 @@ Ellenőrzés: `:app:testDebugUnitTest :app:assembleDebug` sikeres, `git diff --c
 
 ### 2026-10-07 – helyi debug: SMS hang a készülék hangszóróján
 Az SMS értesítőhangja külön MediaPlayer útvonalon a beépített hangszórót kéri akkor is, ha headset csatlakozik. A beépített SuperDL SMS-hangsor AudioTrackkel ugyanezt kéri. A többi értesítési hang és a beszéd routingja változatlan. Android 9+ rendszeren a MediaPlayer.setPreferredDevice használatos; az Android nem garantálja a tényleges útvonalat, ezért valódi vezetékes és Bluetooth-headsetes SMS-próba szükséges. A 2026-10-07-i :app:testDebugUnitTest és :app:assembleDebug sikeres, adb install -r sikeres az Armor 24-en; első telepítési idő megmaradt. Csak debug, nincs GitHub push vagy éles kiadás.
+
+> **2026-10-09: HELYI DEBUG JAVÍTÁS – Péter névjegy-szinkron elakadása.**
+> A kézi szinkron most egyidejűleg csak egyszer indul; 15 másodperc után bemondja, ha tovább tart, és jelzi a balra visszalépést. A háttérszál hibáját kimondja, a korábbi névjegyeket megtartja. A szinkron szigorú névjegylekérdezést használ, hogy szolgáltatói hiba ne írja felül üres listával a gyorsítótárat. A 	estDebugUnitTest és ssembleDebug sikeres; Péter Samsung készülékén még nem ellenőrzött. A PIN segéd Samsung/Android korlátozott beállításának pontos elakadási pontja továbbra is ismeretlen; rendszerengedélyt az app nem adhat meg önmagának. A Farkas István-féle e-mail-cím beillesztés, törlés és listás válasz külön fejlesztési igény, ebben a javításban nincs benne. Kiadás/push nem történt. A 	ools/allapot.ps1 és 	ools/commit2.ps1 korábbi helyi módosításait nem érintettük.
+
+> **2026-10-13: HELYI DEBUG FRISSÍTÉS – GPS/közlekedés és István-javítások egyesítve.**
+> A korábbi 1.88.0-s debug telepítésre az aktuális, befejezetlen GPS-/BKK-
+> megállófigyelő munkát és a külön tesztelt időzítőhang, könyvolvasó-jelzés,
+> Music/Books besorolás javításait együtt építettük. Az utóbbiak eredeti,
+> elkülönített commitja: `41fae7b`; a fő munkapéldány korábbi változtatásainak
+> mentése: `C:\Users\msn\Documents\Audacity\android-pre-istvan-working.diff`.
+> `:app:testDebugUnitTest` és `:app:assembleDebug --offline` sikeres: 180 teszt,
+> 0 hiba. Debug APK SHA-256:
+> `05982841358D218C8EBEB7718F0A47C4C94A2291AA669EF38D415AC563BA69AF`.
+> `adb install -r` sikeres az Armor 24-en (`3116TF1010002416`), a
+> `com.superdl.launcher.debug` első telepítési ideje megmaradt,
+> `lastUpdateTime=2026-10-13 05:24:59`. Az appot elindítottuk, a folyamat fut,
+> az indítási naplórészben nem volt FATAL EXCEPTION. Valós GPS-/BKK-útvonalas,
+> hangos és képernyőolvasós készülékes használati próba még szükséges.
+> Ez csak helyi debug frissítés; nem éles kiadás és nem GitHub-feltöltés.
+
+> **2026-10-13 – Android audit, helyi debug javítások, nem kiadva.**
+> A részletes mérföldkő- és bizonyítéknapló: `ANDROID_AUDIT_2026-10-13.md`.
+> A képernyőkép-alapú felolvasás Android 11-es API-hívásai külön, verzióvédett
+> függvényekbe kerültek; a natív képpuffer kivételnél is felszabadul.
+> A gyógyszeres emlékeztetőből kikerült a `PARTIAL_WAKE_LOCK`-kal tiltottan
+> kombinált `ACQUIRE_CAUSES_WAKEUP` jelző. Az üres rendszerhanglistánál a
+> hangválasztó már nem lép nem létező elemre, a kilépés alatt nem fogad újabb
+> gesztust. `lintDebug`: 0 hiba, 1100 figyelmeztetés;
+> `testDebugUnitTest` és `assembleDebug`: sikeres, 180 teszt, 0 hiba.
+> A készülékes hang- és riasztáspróba hátravan; az új APK nincs telepítve,
+> GitHubra feltöltés és éles kiadás nem történt.
+
+> **2026-10-13 este – a hétpontos Android forrásaudit lezárása, debug telepítve.**
+> Részletek: `ANDROID_AUDIT_2026-10-13.md`; felhasználói összefoglaló:
+> `C:\Users\msn\Documents\2026okt13hibajav.txt`. Az auditban további saját
+> hangos kilépési hibák, az ébresztő szundi/leállítás ütközése, a rendszer
+> ébresztőhangerejének vissza nem állítása és az S.O.S. túl korai „elküldve”
+> bemondása kapott célzott javítást. A végső offline egységteszt (180/180),
+> lint (0 hiba) és debug build sikeres. SHA-256:
+> `4005071EF628300A0E3D7E9F524C78CC6A78C23FCBDE990CD20C2265BADD58E5`.
+> Az APK az Armor 24-re `adb install -r` paranccsal felkerült, a 1.88.0-s
+> debug főképernyő elindult és nem omlott össze a vizsgált logcat-részben.
+> A valós saját hang/gesztus, háttérriasztás, Samsung névjegy/PIN és kültéri
+> GPS/BKK tesztek nyitottak. Az aktív GPS-felvétel folyamatleálláskor elveszhet.
+> Kiadási státusz: **nem igazoltan éles kiadható**. Push és publikálás nem volt.
+> Záró pontosítás: az S.O.S. 0 címzettes értesítését is javítottuk; újabb
+> 180/180 egységteszt és debug build után a **végső** APK SHA-256 értéke
+> `6C6D4B063D0ED8F35753C199CFBF0F993843F10EB36FD5950447AF64EA5765C1`.
+> Az Armor 24-re sikeresen újratelepült (`lastUpdateTime=2026-10-13 18:28:13`),
+> az app indult és nem omlott össze a vizsgált naplórészben. A lintet az utolsó
+> egysoros szövegmódosítás után nem futtattuk újra.

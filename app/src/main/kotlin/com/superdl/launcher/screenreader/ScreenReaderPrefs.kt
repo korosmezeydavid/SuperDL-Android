@@ -25,6 +25,70 @@ object ScreenReaderPrefs {
     private const val KEY_EMERGENCY = "emergency_disable"
     private const val KEY_FAILURES = "failure_count"
     private const val KEY_RATE = "beszed_sebesseg"
+    private const val KEY_GESTURE_PROFILE = "gesture_profile"
+    private const val CUSTOM_PREFIX = "custom:"
+
+    internal fun activeCustomId(context: Context): String? {
+        val saved = prefs(context).getString(KEY_GESTURE_PROFILE, null) ?: return null
+        return saved.removePrefix(CUSTOM_PREFIX).takeIf { saved.startsWith(CUSTOM_PREFIX) }
+    }
+
+    /**
+     * Az üres profilnak nincs mintája. Az érintést a TalkBack héj veszi át,
+     * hogy a kész söprések és koppintások mind megérkezzenek, de a gyári
+     * jelentésük nem fut le.
+     */
+    internal fun shellFor(base: String?): ScreenReaderGestureProfile? = when (base) {
+        GestureVocabulary.EMPTY ->
+            if (android.os.Build.VERSION.SDK_INT >= 30) ScreenReaderGestureProfile.TALKBACK
+            else ScreenReaderGestureProfile.SUPER_DL
+        else -> ScreenReaderGestureProfile.entries.firstOrNull { it.name == base }
+    }
+
+    internal fun gestureProfile(context: Context): ScreenReaderGestureProfile {
+        val customId = activeCustomId(context)
+        if (customId != null) {
+            val base = CustomGestureProfileStore.get(context, customId)?.base
+            val shell = shellFor(base)
+            return if (shell != null && shell in supportedGestureProfiles()) shell
+            else ScreenReaderGestureProfile.SUPER_DL
+        }
+        val saved = prefs(context).getString(KEY_GESTURE_PROFILE, null)
+        return supportedGestureProfiles().firstOrNull { it.name == saved }
+            ?: ScreenReaderGestureProfile.SUPER_DL
+    }
+
+    internal fun cycleGestureProfile(context: Context): ScreenReaderGestureProfile {
+        val profiles = supportedGestureProfiles()
+        val next = profiles[(profiles.indexOf(gestureProfile(context)) + 1) % profiles.size]
+        prefs(context).edit().putString(KEY_GESTURE_PROFILE, next.name).apply()
+        return next
+    }
+
+    internal fun selectGestureProfile(context: Context, profile: ScreenReaderGestureProfile): Boolean {
+        if (profile !in supportedGestureProfiles()) return false
+        prefs(context).edit().putString(KEY_GESTURE_PROFILE, profile.name).apply()
+        CustomGestureProfileStore.clearPending(context)
+        CustomGestureProfileStore.clearPractice(context)
+        return true
+    }
+
+    internal fun selectCustomGestureProfile(context: Context, id: String): Boolean {
+        val profile = CustomGestureProfileStore.get(context, id) ?: return false
+        val base = shellFor(profile.base) ?: return false
+        if (base !in supportedGestureProfiles()) return false
+        prefs(context).edit().putString(KEY_GESTURE_PROFILE, CUSTOM_PREFIX + id).apply()
+        CustomGestureProfileStore.clearPending(context)
+        return true
+    }
+
+    private fun supportedGestureProfiles(): List<ScreenReaderGestureProfile> =
+        when {
+            android.os.Build.VERSION.SDK_INT >= 31 -> ScreenReaderGestureProfile.entries
+            android.os.Build.VERSION.SDK_INT >= 30 ->
+                listOf(ScreenReaderGestureProfile.SUPER_DL, ScreenReaderGestureProfile.TALKBACK)
+            else -> listOf(ScreenReaderGestureProfile.SUPER_DL)
+        }
 
     /** Ennyi egymást követő hiba után magától leáll. */
     private const val MAX_FAILURES = 3

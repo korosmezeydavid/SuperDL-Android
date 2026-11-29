@@ -97,7 +97,7 @@ enum class CatalogCategory(val label: String) {
             ModuleType.RECIPES, ModuleType.TEXT_BANK -> EVERYDAY
             ModuleType.SOUND_THEME, ModuleType.TALKING_CLOCK -> LOOKS
             ModuleType.LABEL_PACK -> LABELS
-            ModuleType.ROUTE_PACK -> EVERYDAY
+            ModuleType.ROUTE_PACK, ModuleType.GESTURE_PACK -> EVERYDAY
             ModuleType.EXTERNAL_APP -> OTHER
             ModuleType.UNKNOWN -> OTHER
         }
@@ -115,6 +115,7 @@ enum class ModuleType(val key: String, val label: String) {
     TEXT_BANK("textbank", "szövegtár-készlet"),
     LABEL_PACK("labelpack", "elnevezés-csomag"),
     ROUTE_PACK("routepack", "műveletsor-csomag"),
+    GESTURE_PACK("gesturepack", "gesztusprofil"),
     EXTERNAL_APP("externalapp", "külön alkalmazás"),
     TALKING_CLOCK("talkingclock", "beszélő óra"),
     UNKNOWN("unknown", "ismeretlen típus");

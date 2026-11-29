@@ -22,24 +22,41 @@ object ScreenReaderNavigator {
      * A képernyő felolvasható elemei, a fa bejárási sorrendjében
      * (ez a legtöbb alkalmazásnál megegyezik a vizuális sorrenddel).
      */
-    fun collectNodes(root: AccessibilityNodeInfo?): List<AccessibilityNodeInfo> {
+    fun collectNodes(
+        root: AccessibilityNodeInfo?,
+        includeDocumentStructure: Boolean = false,
+        screenWidth: Int = 0,
+        screenHeight: Int = 0
+    ): List<AccessibilityNodeInfo> {
         if (root == null) return emptyList()
         val out = mutableListOf<AccessibilityNodeInfo>()
         try {
-            walk(root, out, spokenByRow = null)
+            walk(
+                root, out,
+                spokenByRow = null,
+                includeDocumentStructure = includeDocumentStructure,
+                screenWidth = screenWidth,
+                screenHeight = screenHeight
+            )
         } catch (_: Exception) {
         }
-        return out
+        return if (screenWidth > 0 && screenHeight > 0) {
+            inReadingOrder(out, screenWidth, screenHeight)
+        } else out
     }
 
     /**
      * @param spokenByRow amit egy FÖLÖTTES megnyomható sor MÁR bemondott.
      *        Ami ebben szerepel, azt a soron belül nem mondjuk el újra.
      */
+    @Suppress("DEPRECATION")
     private fun walk(
         node: AccessibilityNodeInfo,
         out: MutableList<AccessibilityNodeInfo>,
-        spokenByRow: String?
+        spokenByRow: String?,
+        includeDocumentStructure: Boolean,
+        screenWidth: Int,
+        screenHeight: Int
     ) {
         if (out.size >= MAX_NODES) return
         if (!node.isVisibleToUser) return
@@ -47,7 +64,9 @@ object ScreenReaderNavigator {
         var covered = spokenByRow
         var added = false
 
-        if (isMeaningful(node) && !isAlreadySpoken(node, covered)) {
+        val structural = includeDocumentStructure && DocumentStructure.entries.any { it.matches(node) }
+        val onScreen = mostlyOnScreen(node, screenWidth, screenHeight)
+        if (onScreen && (structural || (isMeaningful(node) && !isAlreadySpoken(node, covered)))) {
             out.add(node)
             added = true
         }
@@ -60,8 +79,55 @@ object ScreenReaderNavigator {
 
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
-            walk(child, out, covered)
+            val before = out.size
+            walk(child, out, covered, includeDocumentStructure, screenWidth, screenHeight)
+            if (out.subList(before, out.size).none { it === child }) {
+                try {
+                    child.recycle()
+                } catch (_: Exception) {
+                }
+            }
         }
+    }
+
+    /**
+     * A félig kilógó következő lap (TikTok, Reels) ne legyen külön megálló.
+     * Ha a képernyő mérete ismeretlen, mindent megtartunk.
+     */
+    private fun mostlyOnScreen(node: AccessibilityNodeInfo, screenWidth: Int, screenHeight: Int): Boolean {
+        if (screenWidth <= 0 || screenHeight <= 0) return true
+        val bounds = android.graphics.Rect()
+        return try {
+            node.getBoundsInScreen(bounds)
+            ScreenVisibility.mostlyOnScreen(
+                bounds.left, bounds.top, bounds.right, bounds.bottom,
+                screenWidth, screenHeight
+            )
+        } catch (_: Exception) {
+            true
+        }
+    }
+
+    /** Fentről lefelé, egy soron belül balról jobbra. A fa sorrendje gyakran ugrál. */
+    private fun inReadingOrder(
+        nodes: List<AccessibilityNodeInfo>,
+        screenWidth: Int,
+        screenHeight: Int
+    ): List<AccessibilityNodeInfo> {
+        if (nodes.size < 2) return nodes
+        val bounds = android.graphics.Rect()
+        return nodes.map { node ->
+            val placed = try {
+                node.getBoundsInScreen(bounds)
+                ScreenVisibility.readingKey(
+                    bounds.left, bounds.top, bounds.right, bounds.bottom,
+                    screenWidth, screenHeight
+                )
+            } catch (_: Exception) {
+                Int.MAX_VALUE to 0
+            }
+            node to placed
+        }.sortedWith(compareBy({ it.second.first }, { it.second.second })).map { it.first }
     }
 
     /**
@@ -310,7 +376,8 @@ object ScreenReaderNavigator {
 
         // Típus — csak ha nem ez lett maga a címke.
         val kind = typeOf(node)
-        if (kind != null && kind != label) parts += kind
+        val longText = (label?.length ?: 0) > 48 && kind == "megnyomható"
+        if (kind != null && kind != label && !longText) parts += kind
 
         // Állapot.
         //
@@ -493,27 +560,41 @@ object ScreenReaderNavigator {
      * @param forward igaz = lefelé/előre, hamis = felfelé/vissza
      * @return sikerült-e görgetni (hamis, ha nincs több)
      */
-    fun scroll(from: AccessibilityNodeInfo?, forward: Boolean): Boolean {
+    fun scroll(from: AccessibilityNodeInfo?, forward: Boolean, preferTallContainer: Boolean = false): Boolean {
         val action = if (forward) {
             AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
         } else {
             AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
         }
-        // Először az elem szülői közt keresünk görgethetőt...
+        // Először az elem szülői közt keresünk görgethetőt.
+        // A lista szélén a kis vízszintes sáv (zene, címkék) ne vigye el a
+        // görgetést: az első MAGAS görgethető a videó lapozója.
         var current: AccessibilityNodeInfo? = from
         var depth = 0
-        while (current != null && depth < 8) {
+        var fallback: AccessibilityNodeInfo? = null
+        while (current != null && depth < 12) {
             if (current.isScrollable) {
-                return try {
-                    current.performAction(action)
+                if (!preferTallContainer) return performScroll(current, action)
+                if (fallback == null) fallback = current
+                val bounds = android.graphics.Rect()
+                val tall = try {
+                    current.getBoundsInScreen(bounds)
+                    bounds.height() >= 300
                 } catch (_: Exception) {
                     false
                 }
+                if (tall) return performScroll(current, action)
             }
             current = current.parent
             depth++
         }
-        return false
+        return fallback?.let { performScroll(it, action) } ?: false
+    }
+
+    private fun performScroll(node: AccessibilityNodeInfo, action: Int): Boolean = try {
+        node.performAction(action)
+    } catch (_: Exception) {
+        false
     }
 
     /** Görgethető elem keresése a teljes fában (ha az aktuális elemtől nem találunk). */
