@@ -2983,6 +2983,10 @@ class MainActivity : AppCompatActivity() {
             MenuAction.EMAIL_SMTP_CLEAR -> clearEmailSmtpConfig()
             MenuAction.SOS -> activateSos()
             MenuAction.SETUP_WIZARD -> startSetupWizard()
+            MenuAction.SYSTEM_APP_PERMISSIONS -> openSystemPermissionPage(SystemPermissionPage.APP)
+            MenuAction.SYSTEM_DEFAULT_APPS -> openSystemPermissionPage(SystemPermissionPage.DEFAULTS)
+            MenuAction.SYSTEM_ACCESSIBILITY -> openSystemPermissionPage(SystemPermissionPage.ACCESSIBILITY)
+            MenuAction.SYSTEM_NOTIFICATION_ACCESS -> openSystemPermissionPage(SystemPermissionPage.NOTIFICATIONS)
             MenuAction.SETUP_STATUS -> readSetupStatus()
             MenuAction.SETUP_RESTART -> {
                 // A későbbre hagyott tételeket is előveszi, és a varázsló
@@ -6863,7 +6867,8 @@ class MainActivity : AppCompatActivity() {
                 "Söpörj jobbra a megadáshoz, fel-le a tételek között. " +
                 "Amit most nem akarsz megadni, azt balra söpréssel későbbre hagyhatod — " +
                 "az alapvetőket kivéve, azok nélkül a telefon nem tudja a dolgát. " +
-                "A lista legvégén van egy hibajelentés tétel: ha valamelyik lépés " +
+                "Ha elakadsz, a lista végén a telefon saját beállításai és a hibajelentés is elérhető. " +
+                "Ha valamelyik lépés " +
                 "nem akar menni, azzal elküldheted nekünk, mi akadt el."
         } else {
             "Beállítás varázsló. ${SetupRequirements.speakSummary(this)} " +
@@ -6901,6 +6906,11 @@ class MainActivity : AppCompatActivity() {
      * miért nem, és a listán maradunk.
      */
     private fun skipSetupRequirement(flow: AppFlow.SetupWizardBrowse) {
+        if (setupSystemPermissionPage(flow) != null) {
+            if (flow.requirements.isEmpty()) finishFirstRunSetup(flow.firstRun)
+            else navigateSetupWizard(flow, -1)
+            return
+        }
         if (isSetupReportItem(flow)) {
             // A hibajelentés nem beállítás — nincs mit későbbre hagyni rajta.
             tts.speak(
@@ -7162,35 +7172,98 @@ class MainActivity : AppCompatActivity() {
      * Ezért a lista végén — nem külön gesztussal, nem rejtett menüben, hanem
      * a megszokott fel-le lépkedéssel elérhetően — mindig ott van ez a tétel.
      */
+    private enum class SystemPermissionPage(val title: String, val action: String) {
+        APP("SuperDL alkalmazásengedélyei", android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS),
+        DEFAULTS("Alapértelmezett alkalmazások", android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS),
+        ACCESSIBILITY("Kisegítő lehetőségek", android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS),
+        NOTIFICATIONS("Értesítésekhez való hozzáférés", android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS),
+    }
+
+    private val systemPermissionPages = SystemPermissionPage.entries
+    private var systemPermissionBefore: Set<String>? = null
+
+    private val systemPermissionLauncher = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+    ) {
+        val before = systemPermissionBefore
+        systemPermissionBefore = null
+        mainHandler.postDelayed({
+            if (isFinishing || isDestroyed) return@postDelayed
+            val missing = SetupRequirements.missing(this)
+            val after = missing.mapTo(mutableSetOf()) { it.id }
+            val change = when {
+                before == null -> "Ellenőriztük a beállításokat."
+                before == after -> "Az engedélyek állapota nem változott."
+                else -> "Az engedélyek állapota változott."
+            }
+            val flow = activeFlow
+            if (flow is AppFlow.SetupWizardBrowse) {
+                val pageIndex = flow.index - flow.requirements.size
+                if (pageIndex in systemPermissionPages.indices) {
+                    val remaining = if (flow.firstRun) SetupRequirements.pending(this) else missing
+                    activeFlow = flow.copy(requirements = remaining, index = remaining.size + pageIndex)
+                    updateFlowDisplay()
+                }
+            }
+            tts.speak("$change ${SetupRequirements.speakSummary(this)}")
+        }, 400L)
+    }
+
+    private fun openSystemPermissionPage(page: SystemPermissionPage) {
+        val intent = Intent(page.action)
+        if (page == SystemPermissionPage.APP) intent.data = Uri.fromParts("package", packageName, null)
+        systemPermissionBefore = SetupRequirements.missing(this).mapTo(mutableSetOf()) { it.id }
+        try {
+            systemPermissionLauncher.launch(intent)
+        } catch (_: android.content.ActivityNotFoundException) {
+            openPermissionSettingsFallback(page)
+        } catch (_: SecurityException) {
+            openPermissionSettingsFallback(page)
+        }
+    }
+
+    private fun openPermissionSettingsFallback(page: SystemPermissionPage) {
+        try {
+            systemPermissionLauncher.launch(Intent(android.provider.Settings.ACTION_SETTINGS))
+            tts.speak("A közvetlen képernyő nem érhető el. A telefon beállításaiban keresd: ${page.title}.")
+        } catch (_: android.content.ActivityNotFoundException) {
+            systemPermissionBefore = null
+            tts.speak("Nyisd meg a telefon Beállítások alkalmazását, és keresd: ${page.title}.")
+        } catch (_: SecurityException) {
+            systemPermissionBefore = null
+            tts.speak("Nyisd meg a telefon Beállítások alkalmazását, és keresd: ${page.title}.")
+        }
+    }
+
+    private fun setupSystemPermissionPage(flow: AppFlow.SetupWizardBrowse): SystemPermissionPage? =
+        systemPermissionPages.getOrNull(flow.index - flow.requirements.size)
+
     private val setupReportTitle = "Nem megy tovább? Hibajelentés küldése"
 
     /** A virtuális hibajelentés-tételen állunk-e. */
     private fun isSetupReportItem(flow: AppFlow.SetupWizardBrowse): Boolean =
-        flow.index >= flow.requirements.size
+        flow.index == flow.requirements.size + systemPermissionPages.size
 
     private fun setupReportSpeak(): String =
         "$setupReportTitle. Elküldi nekünk, mi akadt el ezen a telefonon, hogy " +
             "meg tudjuk javítani. Söpörj jobbra a küldéshez."
 
     private fun navigateSetupWizard(flow: AppFlow.SetupWizardBrowse, delta: Int) {
-        if (flow.requirements.isEmpty()) return
-        // A lista egy tétellel hosszabb: a végén a hibajelentés áll.
-        val size = flow.requirements.size + 1
+        val size = flow.requirements.size + systemPermissionPages.size + 1
         val next = (flow.index + delta + size) % size
         activeFlow = flow.copy(index = next)
         // A böngészés közben is jegyezzük a helyet: ha innen indul a
         // hibajelentés, utána ide kell visszatérni, nem a lista elejére.
-        setupLastIndex = next.coerceAtMost(flow.requirements.size - 1)
+        setupLastIndex = next.coerceAtMost((flow.requirements.size - 1).coerceAtLeast(0))
         updateFlowDisplay()
-        if (next >= flow.requirements.size) {
-            tts.speak("$size / $size. ${setupReportSpeak()}")
-            return
-        }
-        val req = flow.requirements[next]
-        tts.speak("${req.index1Of(flow.requirements, next)} ${req.speakDetail()}")
+        repeatSetupWizard(flow.copy(index = next))
     }
 
     private fun repeatSetupWizard(flow: AppFlow.SetupWizardBrowse) {
+        setupSystemPermissionPage(flow)?.let { page ->
+            tts.speak("${page.title}. Megnyitás a telefon saját beállításaiban. Söpörj jobbra.")
+            return
+        }
         if (isSetupReportItem(flow)) {
             tts.speak(setupReportSpeak())
             return
@@ -7207,6 +7280,10 @@ class MainActivity : AppCompatActivity() {
      *  - ROLE / SYSTEM_SCREEN: másik Activity nyílik meg, oda csak elnavigálni tudunk
      */
     private fun activateSetupRequirement(flow: AppFlow.SetupWizardBrowse) {
+        setupSystemPermissionPage(flow)?.let { page ->
+            openSystemPermissionPage(page)
+            return
+        }
         if (isSetupReportItem(flow)) {
             startSetupBugReport(flow.firstRun)
             return
@@ -25665,11 +25742,13 @@ class MainActivity : AppCompatActivity() {
             }
             is AppFlow.SetupWizardBrowse -> {
                 val req = flow.requirements.getOrNull(flow.index)
-                val total = flow.requirements.size + 1
-                tvItem.text = req?.title ?: setupReportTitle
+                val systemPage = setupSystemPermissionPage(flow)
+                val total = flow.requirements.size + systemPermissionPages.size + 1
+                tvItem.text = req?.title ?: systemPage?.title ?: setupReportTitle
                 tvPosition.text = "Beállítás varázsló  •  ${flow.index + 1} / $total" +
                     (req?.let { "  •  ${it.severityLabel()}" } ?: "  •  segítségkérés")
                 tvHint.text = when {
+                    systemPage != null -> "➡ megnyitás a telefon beállításaiban  •  ⬆⬇ választás"
                     req == null -> "➡ jelentés küldése  •  ⬆⬇ vissza a listához"
                     flow.firstRun -> "⬆⬇ választás  •  ➡ megadás  •  ⬅ későbbre"
                     else -> "⬆⬇ választás  •  ➡ megadás  •  ⬅ kilépés"

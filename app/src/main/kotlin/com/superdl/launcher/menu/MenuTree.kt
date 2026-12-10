@@ -221,6 +221,7 @@ enum class MenuAction {
     TEXT_READER,         // Szöveg olvasó – általános kamera OCR
     CONTINUOUS_OCR,      // Folyamatos OCR – automatikus szövegváltozás-felismerés
     SOUND_TRAINING, // Program hangjainak megismerése
+    SYSTEM_APP_PERMISSIONS, SYSTEM_DEFAULT_APPS, SYSTEM_ACCESSIBILITY, SYSTEM_NOTIFICATION_ACCESS,
     SETUP_WIZARD,   // Beállítás varázsló – végigvezet a hiányzó engedélyeken
     SETUP_STATUS,   // Beállítás állapot felolvasása
     SETUP_RESTART,  // Beállítás varázsló elölről (a későbbre hagyottakat is)
@@ -1314,6 +1315,13 @@ object MenuTree {
                     MenuItem("kb_back", "Vissza", MenuAction.SUBMENU)
                 )),
                 MenuItem("setup_wizard", "Beállítás varázsló", MenuAction.SETUP_WIZARD),
+                MenuItem("system_permissions", "Engedélyek megadása a telefon beállításaiban", MenuAction.SUBMENU, listOf(
+                    MenuItem("system_app_permissions", "SuperDL alkalmazásengedélyei", MenuAction.SYSTEM_APP_PERMISSIONS),
+                    MenuItem("system_default_apps", "Alapértelmezett alkalmazások", MenuAction.SYSTEM_DEFAULT_APPS),
+                    MenuItem("system_accessibility", "Kisegítő lehetőségek", MenuAction.SYSTEM_ACCESSIBILITY),
+                    MenuItem("system_notification_access", "Értesítésekhez való hozzáférés", MenuAction.SYSTEM_NOTIFICATION_ACCESS),
+                    MenuItem("system_permissions_back", "Vissza", MenuAction.SUBMENU)
+                )),
                 MenuItem("setup_status", "Beállítás állapota", MenuAction.SETUP_STATUS),
                 MenuItem("setup_restart", "Beállítás varázsló elölről", MenuAction.SETUP_RESTART),
                 MenuItem("diagnostics", "Diagnosztika", MenuAction.DIAGNOSTICS),
