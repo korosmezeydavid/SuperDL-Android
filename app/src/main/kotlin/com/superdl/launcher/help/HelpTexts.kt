@@ -1692,6 +1692,26 @@ object HelpTexts {
                 "elkerülte a figyelmedet, a kör végén a mutatásnál újra hallod."
         ),
 
+        // ── KŐ, PAPÍR, OLLÓ (és Répa, nyuszi, pisztoly) ─────────────────────
+        "game_kpo" to topic(
+            title = "Kő, papír, olló szabályok",
+            purpose = "A klasszikus kő-papír-olló, és a mókás változata: répa, nyuszi, " +
+                "pisztoly. Kő-papír-ollóban a kő kicsorbítja az ollót, az olló elvágja " +
+                "a papírt, a papír becsomagolja a követ. Répa-nyuszi-pisztolyban a " +
+                "nyuszi megeszi a répát, a pisztollyal le lehet lőni a nyuszit, a " +
+                "répával viszont be lehet dugni a pisztoly csövét.",
+            start = "Játszhatsz a gép ellen — a szerencsés gép vakon választ, a ravasz " +
+                "figyeli a szokásaidat —, vagy online egy barátod ellen, aki lehet " +
+                "telefonon vagy számítógépen is. Egy, három, öt vagy hét körös meccs: " +
+                "az nyer, aki előbb szerzi meg a körök többségét, a döntetlen nem számít.",
+            gestures = "Fel-le söpréssel lépkedsz a lehetőségek között, jobbra söprés " +
+                "választ, balra söprés vissza, dupla koppintás megismétli az aktuálisat. " +
+                "Játék közben a lista első három eleme a három választás.",
+            trouble = "Online a szoba nyitója kap egy kódot, amit be kell mondani vagy " +
+                "elküldeni a társnak; ő a Csatlakozás kóddal pontban betűnként mondja " +
+                "be. Csalni nem lehet: a választásod csak akkor derül ki a másiknak, " +
+                "amikor ő is választott. Egy szobában ketten játszhatnak."
+        ),
         // ── FÉLKARÚ RABLÓ ───────────────────────────────────────────────────
         "game_slot" to topic(
             title = "Félkarú rabló szabályok",

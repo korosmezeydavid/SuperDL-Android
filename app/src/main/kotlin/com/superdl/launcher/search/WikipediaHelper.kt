@@ -40,6 +40,38 @@ object WikipediaHelper {
         }
     }
 
+    /**
+     * Találati lista a Wikipédiából – az Internet kereső tartaléka, ha a
+     * DuckDuckGo nem enged be. Hiba esetén kivételt dob (a hívó dönti el,
+     * mit mond).
+     */
+    fun searchResults(query: String, limit: Int): List<SearchResult> {
+        val trimmed = query.trim()
+        if (trimmed.isBlank()) return emptyList()
+        val url = "$API?action=query&list=search&srsearch=${encode(trimmed)}&srlimit=$limit&format=json"
+        return parseSearchResults(httpGet(url))
+    }
+
+    fun parseSearchResults(json: String): List<SearchResult> {
+        val items = JSONObject(json).optJSONObject("query")?.optJSONArray("search") ?: return emptyList()
+        val results = mutableListOf<SearchResult>()
+        for (i in 0 until items.length()) {
+            val item = items.optJSONObject(i) ?: continue
+            val title = item.optString("title").trim()
+            if (title.isBlank()) continue
+            val snippet = item.optString("snippet")
+                .replace(Regex("<[^>]+>"), "")
+                .replace("&quot;", "\"")
+                .replace("&#039;", "'")
+                .replace("&amp;", "&")
+                .replace(Regex("\\s+"), " ")
+                .trim()
+            val page = encode(title.replace(' ', '_')).replace("+", "%20")
+            results.add(SearchResult(title, snippet, "https://hu.wikipedia.org/wiki/$page"))
+        }
+        return results
+    }
+
     private fun searchTitle(query: String): String? {
         val url = "$API?action=query&list=search&srsearch=${encode(query)}&srlimit=1&format=json"
         val json = JSONObject(httpGet(url))

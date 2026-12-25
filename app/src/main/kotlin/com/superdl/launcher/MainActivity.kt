@@ -127,6 +127,8 @@ import com.superdl.launcher.favorites.FavoriteEntry
 import com.superdl.launcher.favorites.FavoritesListMode
 import com.superdl.launcher.favorites.FavoritesStore
 import com.superdl.launcher.sms.SmsContextAction
+import com.superdl.launcher.sms.SmsCode
+import com.superdl.launcher.sms.SmsCodeDialog
 import com.superdl.launcher.calendar.CalendarAlarmAction
 import com.superdl.launcher.calendar.CalendarAlertActivity
 import com.superdl.launcher.calendar.CalendarAlarmReceiver
@@ -969,7 +971,8 @@ class MainActivity : AppCompatActivity() {
             onSwipeUp = { safeGesture("felfelé söprés") { handleSwipeUp() } },
             onSwipeDown = { safeGesture("lefelé söprés") { handleSwipeDown() } },
             onSwipeRight = { safeGesture("jobbra söprés") { handleSwipeRight() } },
-            onSwipeLeft = { safeGesture("balra söprés") { handleSwipeLeft() } }
+            onSwipeLeft = { safeGesture("balra söprés") { handleSwipeLeft() } },
+            onLongPress = { safeGesture("SMS hangparancs") { listenForSmsCode() } }
         )
 
         findViewById<View>(R.id.rootLayout).setOnTouchListener { _, event ->
@@ -1296,7 +1299,7 @@ class MainActivity : AppCompatActivity() {
             is AppFlow.NotificationBrowse -> navigateNotificationList(flow, -1)
             is AppFlow.NewsFeedBrowse -> navigateNewsFeedList(flow, -1)
             is AppFlow.NewsBrowse -> navigateNewsList(flow, -1)
-            is AppFlow.SearchResultBrowse -> navigateSearchResults(flow, +1)
+            is AppFlow.SearchResultBrowse -> navigateSearchResults(flow, -1)
             is AppFlow.SearchArticleReading -> articleReader.repeatChunk()
             is AppFlow.MedicationSearchResult -> articleReader.repeatChunk()
             is AppFlow.NewsArticleReading -> articleReader.repeatChunk()
@@ -1572,8 +1575,8 @@ class MainActivity : AppCompatActivity() {
             is AppFlow.NotificationBrowse -> navigateNotificationList(flow, +1)
             is AppFlow.NewsFeedBrowse -> navigateNewsFeedList(flow, +1)
             is AppFlow.NewsBrowse -> navigateNewsList(flow, +1)
-            is AppFlow.SearchResultBrowse -> saveSearchResultAsNote(flow)
-            is AppFlow.SearchArticleReading -> saveSearchArticleAsNote(flow)
+            is AppFlow.SearchResultBrowse -> navigateSearchResults(flow, +1)
+            is AppFlow.SearchArticleReading -> articleReader.nextChunk()
             is AppFlow.NewsArticleReading -> articleReader.nextChunk()
             is AppFlow.MedicationSearchResult -> articleReader.nextChunk()
             is AppFlow.NoteListBrowse -> navigateNoteList(flow, +1)
@@ -1957,7 +1960,7 @@ class MainActivity : AppCompatActivity() {
             is AppFlow.NewsFeedBrowse -> loadNewsFromFeed(flow.feeds[flow.index])
             is AppFlow.NewsBrowse -> openNewsArticle(flow)
             is AppFlow.SearchResultBrowse -> openSearchArticle(flow)
-            is AppFlow.SearchArticleReading -> articleReader.repeatChunk()
+            is AppFlow.SearchArticleReading -> saveSearchArticleAsNote(flow)
             is AppFlow.MedicationSearchResult -> articleReader.repeatChunk()
             is AppFlow.NewsArticleReading -> articleReader.repeatChunk()
             is AppFlow.NoteListBrowse -> onNoteListActivate(flow)
@@ -2158,14 +2161,20 @@ class MainActivity : AppCompatActivity() {
                 activeFlow = AppFlow.SmsContextMenu(
                     flow.messages,
                     flow.messageIndex,
-                    SmsContextAction.all,
-                    SmsContextAction.DELETE.ordinal,
+                    SmsContextAction.forFolder(flow.folder),
+                    SmsContextAction.forFolder(flow.folder).indexOf(SmsContextAction.DELETE),
                     flow.folder
                 )
                 updateFlowDisplay()
                 tts.speak("Törlés megszakítva.")
             }
             is AppFlow.CallLogContextMenu -> returnToCallLogBrowse(flow.entries, flow.entryIndex)
+            is AppFlow.SmsSaveContactAwaitName -> {
+                activeFlow = flow.menu
+                voiceInput.cancel()
+                updateFlowDisplay()
+                tts.speak("Mentés megszakítva. Feladó felvétele a címjegyzékbe.")
+            }
             is AppFlow.CallLogSaveContactAwaitName -> returnToCallLogBrowse(flow.entries, flow.entryIndex)
             is AppFlow.NumberIdentifyResult -> returnToCallLogBrowse(flow.entries, flow.entryIndex)
             is AppFlow.NumberIdentifySaveConfirm -> declineNumberIdentifySave(flow)
@@ -3974,6 +3983,9 @@ class MainActivity : AppCompatActivity() {
                 tts.speak("Póker indítása.")
                 startActivity(Intent(this, PokerActivity::class.java))
             }
+            MenuAction.GAME_KPO -> {
+                startActivity(Intent(this, com.superdl.launcher.games.kpo.KpoActivity::class.java))
+            }
             MenuAction.GAME_SLOT -> {
                 tts.speak("Félkarú rabló indítása.")
                 startActivity(Intent(this, com.superdl.launcher.games.slot.SlotActivity::class.java))
@@ -4733,8 +4745,51 @@ class MainActivity : AppCompatActivity() {
         if (queued) tts.speakAdd("$prefix $preview") else tts.speak("$prefix $preview")
     }
 
+    private var smsCodeDialog: SmsCodeDialog? = null
+
+    private fun listenForSmsCode() {
+        val flow = activeFlow
+        val message = when (flow) {
+            is AppFlow.SmsInbox -> flow.messages.getOrNull(flow.index)
+            is AppFlow.SmsContextMenu -> flow.messages.getOrNull(flow.messageIndex)
+            else -> null
+        } ?: return
+        if (message.folder != SmsFolder.INBOX) return
+        ensureMicAndRun {
+            voiceInput.listen(
+                prompt = "Mondd, hogy kód mutatása egy látónak.",
+                speakFirst = { text, done -> tts.speakThen(text, done) },
+                onResult = { spoken ->
+                    if (activeFlow === flow && isForeground) {
+                        if (spoken.trim().trimEnd('.', '!').lowercase() in listOf(
+                                "kód mutatása egy látónak", "kód mutatása látónak", "kód mutatása"))
+                            showSmsCode(message)
+                        else tts.speak("Nem értettem a kódmutatási parancsot.")
+                    }
+                },
+                onError = { if (activeFlow === flow) tts.speak("A hangparancs megszakadt.") }
+            )
+        }
+    }
+
+    private fun showSmsCode(message: SmsMessage) {
+        val codes = SmsCode.find(message.body)
+        if (codes.isEmpty()) {
+            tts.speak("Nem találtam felismerhető kódot az üzenetben.")
+            return
+        }
+        if (smsCodeDialog != null || !isForeground) return
+        smsCodeDialog = SmsCodeDialog(this, codes) { tts.speak(it) }.also { dialog ->
+            dialog.setOnDismissListener {
+                smsCodeDialog = null
+                if (isForeground) tts.speak("Vissza az üzenethez.")
+            }
+            dialog.show()
+        }
+    }
+
     private fun enterSmsContextMenu(flow: AppFlow.SmsInbox) {
-        val actions = SmsContextAction.all
+        val actions = SmsContextAction.forFolder(flow.folder)
         activeFlow = AppFlow.SmsContextMenu(flow.messages, flow.index, actions, 0, flow.folder)
         updateFlowDisplay()
         tts.speak("Üzenet műveletek. ${actions.first().label}. Söpörj fel-le választás, jobbra végrehajtás, balra vissza.")
@@ -4750,6 +4805,21 @@ class MainActivity : AppCompatActivity() {
     private fun onSmsContextActivate(flow: AppFlow.SmsContextMenu) {
         val message = flow.messages[flow.messageIndex]
         when (flow.actions[flow.actionIndex]) {
+            SmsContextAction.SHOW_CODE -> showSmsCode(message)
+            SmsContextAction.SAVE_SENDER, SmsContextAction.CALL_SENDER -> {
+                val phone = SmsCode.number(message.address)
+                if (phone == null) tts.speak("A feladóhoz nincs használható telefonszám.")
+                else if (flow.actions[flow.actionIndex] == SmsContextAction.CALL_SENDER) {
+                    placeCall(phone, SmsHelper.resolveSenderLabel(this, phone))
+                } else {
+                    val existing = ContactHelper.findNameByPhone(this, phone)
+                    if (!existing.isNullOrBlank()) tts.speak("Már szerepel a címjegyzékben. $existing.")
+                    else savePhoneContact(AppFlow.SmsSaveContactAwaitName(flow, phone), phone) {
+                        activeFlow = flow
+                        updateFlowDisplay()
+                    }
+                }
+            }
             SmsContextAction.READ -> tts.speak(message.body.ifBlank { "Üres üzenet." })
             SmsContextAction.REPLY -> startSmsReplyTo(message, flow.messages, flow.messageIndex, flow.folder)
             SmsContextAction.FORWARD -> startSmsForward(message, flow.messages, flow.messageIndex, flow.folder)
@@ -11171,6 +11241,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startCallLogSaveContact(flow: AppFlow.CallLogContextMenu) {
+        savePhoneContact(AppFlow.CallLogSaveContactAwaitName(flow.entries, flow.entryIndex),
+            flow.entries[flow.entryIndex].number) { returnToCallLogBrowse(flow.entries, flow.entryIndex) }
+    }
+
+    private fun savePhoneContact(waiting: AppFlow, phone: String, restore: () -> Unit) {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_CONTACTS)
             != PackageManager.PERMISSION_GRANTED
         ) {
@@ -11179,31 +11254,31 @@ class MainActivity : AppCompatActivity() {
             return
         }
         ensureMicAndRun {
-            activeFlow = AppFlow.CallLogSaveContactAwaitName(flow.entries, flow.entryIndex)
+            activeFlow = waiting
             updateFlowDisplay()
-            val entry = flow.entries[flow.entryIndex]
             voiceInput.listen(
-                prompt = "Mondd a névjegy nevét a ${ContactHelper.maskPhone(entry.number)} számhoz.",
+                prompt = "Mondd a névjegy nevét a ${ContactHelper.maskPhone(phone)} számhoz.",
                 speakFirst = { text, onDone -> tts.speakThen(text, onDone) },
                 onResult = { spoken ->
+                    if (activeFlow !== waiting) return@listen
                     val name = spoken.trim()
                     if (name.isBlank()) {
                         tts.speak("A név üres. Próbáld újra.")
-                        startCallLogSaveContact(flow)
+                        savePhoneContact(waiting, phone, restore)
                         return@listen
                     }
-                    val ok = ContactHelper.insertContact(this, name, entry.number)
+                    val ok = ContactHelper.insertContact(this, name, phone)
                     if (ok) {
                         feedbackSuccess()
-                        returnToCallLogBrowse(flow.entries, flow.entryIndex)
+                        restore()
                         tts.speakAdd("$name mentve a névjegyek közé.")
                     } else {
                         exitFlow("Névjegy mentése sikertelen.", error = true)
                     }
                 },
                 onError = {
-                    if (activeFlow is AppFlow.CallLogSaveContactAwaitName) {
-                        returnToCallLogBrowse(flow.entries, flow.entryIndex)
+                    if (activeFlow === waiting) {
+                        restore()
                         tts.speak("Névjegy mentés megszakítva.")
                     }
                 }
@@ -13920,16 +13995,25 @@ class MainActivity : AppCompatActivity() {
                 }
                 return@Thread
             }
-            val results = SearchHelper.search(query)
+            // „Nincs találat" és „nem engedtek be" két külön mondat (2026-09-30).
+            val outcome = SearchHelper.searchOutcome(query)
+            try {
+                com.superdl.launcher.search.SearchDiagStore.note(
+                    applicationContext, SearchHelper.describe(outcome)
+                )
+            } catch (_: Throwable) {
+            }
             postWhenAlive {
                 if (activeFlow !is AppFlow.SearchLoading) return@postWhenAlive
+                val results = (outcome as? SearchHelper.Outcome.Found)?.results.orEmpty()
                 if (results.isEmpty()) {
-                    val message = "Nem találtam eredményt: $query."
+                    val message = SearchHelper.failureMessage(outcome, query)
+                        ?: "Nem találtam eredményt: $query."
                     if (fromAssistant) tts.speakThen(message) { resumeVoiceAssistantListening() }
                     else exitFlow(message)
                     return@postWhenAlive
                 }
-                showSearchResults(query, results)
+                showSearchResults(query, results, SearchHelper.introMessage(outcome))
             }
         }.start()
     }
@@ -13944,13 +14028,15 @@ class MainActivity : AppCompatActivity() {
         startSearchArticleReading(result, article.extract, listOf(result), 0, query, "Wikipédia")
     }
 
-    private fun showSearchResults(query: String, results: List<SearchResult>) {
+    private fun showSearchResults(query: String, results: List<SearchResult>, intro: String? = null) {
         activeFlow = AppFlow.SearchResultBrowse(results, 0, query)
         updateFlowDisplay()
+        // Egy mondatban: külön kimondva az első találat elvágta a darabszámot.
         tts.speak(
-            "${results.size} találat. Söpörj felfelé: következő találat, lefelé: mentés jegyzetként, jobbra: cikk felolvasása, balra: vissza."
+            (intro?.let { "$it " } ?: "") +
+            "${results.size} találat. Fel és le: választás, jobbra: megnyitás. " +
+            results.first().speakFull(1, results.size)
         )
-        speakSearchResult(results.first(), 1, results.size)
     }
 
     private fun speakSearchResult(result: SearchResult, index: Int, total: Int) {
@@ -14061,46 +14147,8 @@ class MainActivity : AppCompatActivity() {
         updateFlowDisplay()
         val prefix = if (sourceLabel.isNotBlank()) "$sourceLabel: " else "Cikk: "
         tts.speak(
-            "${prefix}${result.title}. Söpörj lefelé: következő rész vagy mentés jegyzetként, felfelé: ismétlés, balra: vissza."
+            "${prefix}${result.title}. Söpörj lefelé: következő rész, felfelé: ismétlés, jobbra: mentés jegyzetként, balra: vissza."
         )
-    }
-
-    private fun saveSearchResultAsNote(flow: AppFlow.SearchResultBrowse) {
-        val result = flow.results[flow.index]
-        val query = flow.query
-        val results = flow.results
-        val index = flow.index
-        activeFlow = AppFlow.SearchLoading
-        updateFlowDisplay()
-        tts.speak("Jegyzet mentése: ${result.title}. Várj.")
-        Thread {
-            val text = ArticleTextExtractor.fetchText(result.url)
-            postWhenAlive {
-                // MIÉRT: ha közben kiléptél, ne rántson vissza a találati listába.
-                if (activeFlow !is AppFlow.SearchLoading) return@postWhenAlive
-                val body = when {
-                    !text.isNullOrBlank() -> text
-                    result.snippet.isNotBlank() -> result.snippet
-                    else -> null
-                }
-                if (body == null) {
-                    activeFlow = AppFlow.SearchResultBrowse(results, index, query)
-                    updateFlowDisplay()
-                    tts.speak("Nem sikerült menteni. Nincs elérhető szöveg.")
-                    speakSearchResult(results[index], index + 1, results.size)
-                    return@postWhenAlive
-                }
-                val entry = NoteStore.add(this, result.title, body, result.url)
-                activeFlow = AppFlow.SearchResultBrowse(results, index, query)
-                updateFlowDisplay()
-                if (entry == null) {
-                    tts.speak("Nem sikerült menteni a jegyzetet.")
-                } else {
-                    tts.speak("Jegyzet mentve: ${entry.title}.")
-                }
-                speakSearchResult(results[index], index + 1, results.size)
-            }
-        }.start()
     }
 
     private fun saveSearchArticleAsNote(flow: AppFlow.SearchArticleReading) {
@@ -26467,6 +26515,11 @@ class MainActivity : AppCompatActivity() {
                 tvPosition.text = "Hívás műveletek  •  ${flow.actionIndex + 1} / ${flow.actions.size}"
                 tvHint.text = "⬆⬇ választás  •  ➡ végrehajtás  •  ⬅ vissza  •  ${entry.name.ifBlank { entry.number }}"
             }
+            is AppFlow.SmsSaveContactAwaitName -> {
+                tvItem.text = flow.phone
+                tvPosition.text = "Névjegy mentése"
+                tvHint.text = "Diktáld a nevet  •  ⬅ mégse"
+            }
             is AppFlow.CallLogSaveContactAwaitName -> {
                 val entry = flow.entries[flow.entryIndex]
                 tvItem.text = entry.number
@@ -26811,12 +26864,12 @@ class MainActivity : AppCompatActivity() {
                 val result = flow.results[flow.index]
                 tvItem.text = result.title
                 tvPosition.text = "Keresés  •  ${flow.index + 1} / ${flow.results.size}"
-                tvHint.text = "⬆ következő  •  ⬇ mentés jegyzetként  •  ➡ felolvas  •  ⬅ vissza"
+                tvHint.text = "⬆⬇ találatok  •  ➡ felolvas  •  ⬅ vissza"
             }
             is AppFlow.SearchArticleReading -> {
                 tvItem.text = flow.result.title
                 tvPosition.text = "Cikk  •  ${flow.chunkIndex + 1} / ${flow.totalChunks.coerceAtLeast(1)}  •  ${flow.percent}%"
-                tvHint.text = "⬆ ismétlés  •  ⬇ mentés jegyzetként  •  ➡ ismétlés  •  ⬅ találatok"
+                tvHint.text = "⬆ ismétlés  •  ⬇ következő rész  •  ➡ mentés jegyzetként  •  ⬅ találatok"
             }
             is AppFlow.NewsArticleReading -> {
                 tvItem.text = flow.title
@@ -27781,6 +27834,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         isForeground = false
+        smsCodeDialog?.let { it.dismiss(); tts.stop() }
         mediaButtonHandler?.stop()
         // A Wi-Fi bejárás csak előtérben fut: háttérben nem mér tovább csendben.
         stopWifiWalkOnPause()

@@ -17,6 +17,7 @@ object ScreenReaderNavigator {
 
     /** Ennyi elemnél többet nem gyűjtünk (védelem a végtelen listák ellen). */
     private const val MAX_NODES = 300
+    private const val MAX_EXTRA_CONTROLS = 100
 
     /**
      * A képernyő felolvasható elemei, a fa bejárási sorrendjében
@@ -26,23 +27,30 @@ object ScreenReaderNavigator {
         root: AccessibilityNodeInfo?,
         includeDocumentStructure: Boolean = false,
         screenWidth: Int = 0,
-        screenHeight: Int = 0
+        screenHeight: Int = 0,
+        includeUnlabelledControls: Boolean = false
     ): List<AccessibilityNodeInfo> {
         if (root == null) return emptyList()
         val out = mutableListOf<AccessibilityNodeInfo>()
+        val extras = mutableListOf<AccessibilityNodeInfo>()
         try {
             walk(
                 root, out,
                 spokenByRow = null,
                 includeDocumentStructure = includeDocumentStructure,
                 screenWidth = screenWidth,
-                screenHeight = screenHeight
+                screenHeight = screenHeight,
+                includeUnlabelledControls = includeUnlabelledControls,
+                extras = extras
             )
         } catch (_: Exception) {
         }
+        // A külön kért névtelen vezérlők nem fogyaszthatják el a megszokott
+        // elemek keretét: külön gyűlnek, a normál bejárás változatlan marad.
+        val result = out + extras
         return if (screenWidth > 0 && screenHeight > 0) {
-            inReadingOrder(out, screenWidth, screenHeight)
-        } else out
+            inReadingOrder(result, screenWidth, screenHeight)
+        } else result
     }
 
     /**
@@ -56,7 +64,9 @@ object ScreenReaderNavigator {
         spokenByRow: String?,
         includeDocumentStructure: Boolean,
         screenWidth: Int,
-        screenHeight: Int
+        screenHeight: Int,
+        includeUnlabelledControls: Boolean,
+        extras: MutableList<AccessibilityNodeInfo>
     ) {
         if (out.size >= MAX_NODES) return
         if (!node.isVisibleToUser) return
@@ -66,8 +76,16 @@ object ScreenReaderNavigator {
 
         val structural = includeDocumentStructure && DocumentStructure.entries.any { it.matches(node) }
         val onScreen = mostlyOnScreen(node, screenWidth, screenHeight)
-        if (onScreen && (structural || (isMeaningful(node) && !isAlreadySpoken(node, covered)))) {
+        // Külön kérhető a névtelen, de önállóan működő vezérlők elérése.
+        // A rejtett háttérelemeket ettől még nem tesszük láthatóvá.
+        val extraControl = includeUnlabelledControls && (node.isClickable || node.isLongClickable ||
+            node.isFocusable || (android.os.Build.VERSION.SDK_INT >= 28 && node.isScreenReaderFocusable))
+        val normallyIncluded = structural || (isMeaningful(node) && !isAlreadySpoken(node, covered))
+        if (onScreen && normallyIncluded) {
             out.add(node)
+            added = true
+        } else if (onScreen && extraControl && !isAlreadySpoken(node, covered) && extras.size < MAX_EXTRA_CONTROLS) {
+            extras.add(node)
             added = true
         }
 
@@ -80,8 +98,10 @@ object ScreenReaderNavigator {
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
             val before = out.size
-            walk(child, out, covered, includeDocumentStructure, screenWidth, screenHeight)
-            if (out.subList(before, out.size).none { it === child }) {
+            val extrasBefore = extras.size
+            walk(child, out, covered, includeDocumentStructure, screenWidth, screenHeight, includeUnlabelledControls, extras)
+            if (out.subList(before, out.size).none { it === child } &&
+                extras.subList(extrasBefore, extras.size).none { it === child }) {
                 try {
                     child.recycle()
                 } catch (_: Exception) {
@@ -91,8 +111,9 @@ object ScreenReaderNavigator {
     }
 
     /**
-     * A félig kilógó következő lap (TikTok, Reels) ne legyen külön megálló.
-     * Ha a képernyő mérete ismeretlen, mindent megtartunk.
+     * A következő nagy, nem interaktív lapfelületet szűrjük, nem a
+     * részben látható lapfület vagy beviteli mezőt. Az Android láthatósági
+     * jelzése továbbra is szükséges; a geometria csak kiegészítő szűrő.
      */
     private fun mostlyOnScreen(node: AccessibilityNodeInfo, screenWidth: Int, screenHeight: Int): Boolean {
         if (screenWidth <= 0 || screenHeight <= 0) return true
@@ -101,7 +122,10 @@ object ScreenReaderNavigator {
             node.getBoundsInScreen(bounds)
             ScreenVisibility.mostlyOnScreen(
                 bounds.left, bounds.top, bounds.right, bounds.bottom,
-                screenWidth, screenHeight
+                screenWidth, screenHeight,
+                interactive = node.isEditable || node.isCheckable || node.isClickable ||
+                    node.isLongClickable || node.isFocusable ||
+                    (android.os.Build.VERSION.SDK_INT >= 28 && node.isScreenReaderFocusable)
             )
         } catch (_: Exception) {
             true

@@ -10,14 +10,20 @@ package com.superdl.launcher.screenreader
  */
 internal object ScreenVisibility {
 
-    /** Az elem saját területének legalább a fele legyen a képernyőn. */
+    /**
+     * A részben látható vezérlők is elérhetők maradnak. Csak a legalább
+     * képernyőnyi, nem interaktív lapfelületre alkalmazunk 50%-os küszöböt.
+     * MIÉRT: egy szélső lapfül vagy az IME fölötti mező keskeny látható
+     * része is használható; nem azonos a következő videó előnézetével.
+     */
     fun mostlyOnScreen(
         left: Int,
         top: Int,
         right: Int,
         bottom: Int,
         screenWidth: Int,
-        screenHeight: Int
+        screenHeight: Int,
+        interactive: Boolean = false
     ): Boolean {
         if (screenWidth <= 0 || screenHeight <= 0) return true
         val width = right - left
@@ -26,7 +32,10 @@ internal object ScreenVisibility {
         val visibleWidth = overlap(left, right, 0, screenWidth)
         val visibleHeight = overlap(top, bottom, 0, screenHeight)
         if (visibleWidth <= 0 || visibleHeight <= 0) return false
-        return visibleWidth.toLong() * visibleHeight * 2 >= width.toLong() * height
+        val area = width.toLong() * height
+        val screenArea = screenWidth.toLong() * screenHeight
+        if (interactive || area < screenArea) return true
+        return visibleWidth.toLong() * visibleHeight * 2 >= area
     }
 
     /** Azonos sorba kerül, ami nagyjából egy magasságban van. */

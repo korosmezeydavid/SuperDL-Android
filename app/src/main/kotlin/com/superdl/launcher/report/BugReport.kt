@@ -87,6 +87,11 @@ object BugReport {
         com.superdl.launcher.macro.TaskRouteStore.lastStop(context)?.let { stop ->
             appendLine("  Műveletsor legutóbbi elakadása: $stop")
         }
+        // AZ INTERNET KERESŐ is „kidobhat" úgy, hogy nyoma se marad – innentől
+        // látszik, mit válaszolt legutóbb (robot-ellenőrzés, nincs net, stb.).
+        com.superdl.launcher.search.SearchDiagStore.last(context)?.let { last ->
+            appendLine("  Internet kereső legutóbb: $last")
+        }
         // A BESZÉD ÁLLAPOTA. A 2026-09-19-i eset: a beszéd teljesen elnémult,
         // és a jelentésben ennek nyoma sem volt. Aki nem látja a képernyőt,
         // annak a néma telefon a legsúlyosabb hiba — legalább látsszon.
@@ -116,6 +121,15 @@ object BugReport {
             appendLine()
             appendLine("UTOLSÓ YOUTUBE-PRÓBÁLKOZÁS:")
             appendLine(youtube.trimEnd())
+        }
+
+        // A 2026-09-30-i eset (Mezei Géza): „a podcast adását nem engedi
+        // letölteni" – a jelentésből nem derült ki, miért. Mostantól igen.
+        val podcast = com.superdl.launcher.podcast.PodcastDownloadHelper.utolsoHibaSzoveg(context)
+        if (podcast.isNotBlank()) {
+            appendLine()
+            appendLine("UTOLSÓ SIKERTELEN PODCAST-LETÖLTÉS:")
+            appendLine(podcast.trimEnd())
         }
     }
 

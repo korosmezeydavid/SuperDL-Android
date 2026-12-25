@@ -70,7 +70,8 @@ object BackupManager {
         "superdl_calendar_actions",
         "superdl_braille",
         "superdl_gestures",
-        "superdl_screenreader",
+        "superdl_screenreader", // az alkalmazasonkenti gesztus-hozzarendelesek is itt vannak
+        "superdl_custom_gesture_profiles", // a hozzarendelt sajat profilok is keruljenek a mentesbe
         "superdl_verbosity",
         "superdl_menu",
         "superdl_radio",
@@ -159,6 +160,9 @@ object BackupManager {
                 val entries = JSONObject()
                 for ((key, value) in all) {
                     if (key in EXCLUDED_KEYS) continue
+                    // A profil definíciója hordozható, a félbehagyott gyakorlás
+                    // és mozdulat-rögzítés állapota nem.
+                    if (name == "superdl_custom_gesture_profiles" && key != "profiles") continue
                     val encoded = encodeValue(value) ?: continue
                     entries.put(key, encoded)
                     keyCount++
@@ -229,10 +233,14 @@ object BackupManager {
             val entries = files.optJSONObject(prefsName) ?: continue
             try {
                 val editor = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE).edit()
+                if (prefsName == "superdl_custom_gesture_profiles") {
+                    editor.remove("pending_id").remove("pending_command").remove("practice_id")
+                }
                 val keys = entries.keys()
                 while (keys.hasNext()) {
                     val key = keys.next()
                     if (key in EXCLUDED_KEYS) continue
+                    if (prefsName == "superdl_custom_gesture_profiles" && key != "profiles") continue
                     val obj = entries.optJSONObject(key) ?: continue
                     if (writeValue(editor, key, obj)) restored++
                 }

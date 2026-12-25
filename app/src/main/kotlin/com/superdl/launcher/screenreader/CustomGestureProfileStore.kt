@@ -23,6 +23,8 @@ object CustomGestureProfileStore {
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
+    internal fun document(context: Context): String? = prefs(context).getString(KEY_LIST, null)
+
     fun list(context: Context): List<CustomGestureProfile> {
         val raw = prefs(context).getString(KEY_LIST, null) ?: return emptyList()
         return GestureProfiles.parseDocument(raw)?.map { it.profile } ?: emptyList()
@@ -44,6 +46,9 @@ object CustomGestureProfileStore {
     fun delete(context: Context, id: String) {
         val next = list(context).filter { it.id != id }
         prefs(context).edit().putString(KEY_LIST, GestureProfiles.exportPack(next)).apply()
+        if (!AppGestureProfileStore.removeCustomReferences(context, id)) {
+            Log.w(TAG, "Az alkalmazas-hozzarendelesek takaritasa nem sikerult; a feloldo az alapertelmezettre ter vissza.")
+        }
         if (practiceId(context) == id) clearPractice(context)
         pending(context)?.let { if (it.profileId == id) clearPending(context) }
     }

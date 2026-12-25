@@ -621,6 +621,8 @@ sealed class AppFlow {
         val actionIndex: Int
     ) : AppFlow()
 
+    data class SmsSaveContactAwaitName(val menu: SmsContextMenu, val phone: String) : AppFlow()
+
     data class CallLogSaveContactAwaitName(
         val entries: List<com.superdl.launcher.calllog.CallLogEntry>,
         val entryIndex: Int

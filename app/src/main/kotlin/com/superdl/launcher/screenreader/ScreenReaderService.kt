@@ -58,6 +58,7 @@ class ScreenReaderService : AccessibilityService() {
     private var index = 0
     private var touchModeActive = false
     private var appliedGestureProfile = ScreenReaderGestureProfile.SUPER_DL
+    private var appliedGestureKey: String? = null
     private var currentPackage: String? = null
 
     /** Frissíteni kell-e az elemlistát a következő gesztusnál. */
@@ -71,6 +72,8 @@ class ScreenReaderService : AccessibilityService() {
         get() = activeKeyboardPackage == "com.google.android.inputmethod.latin"
     private var lastKeyboardKey: AccessibilityNodeInfo? = null
     private val edgePassRegion = android.graphics.Region()
+    private val fallbackTapRegion = android.graphics.Region()
+    private val fallbackTapSession = FallbackTapSession()
     private var editorWindowId: Int? = null
 
     /**
@@ -130,6 +133,7 @@ class ScreenReaderService : AccessibilityService() {
 
     /** A módra szűrt elemlista — ezen lépked a fel-le söprés. */
     private var filtered: List<AccessibilityNodeInfo> = emptyList()
+    private var includeUnlabelledControls = false
 
     /** Az aktuális elem szövegének darabjai és a pozíció köztük. */
     private var segments: List<String> = emptyList()
@@ -678,7 +682,7 @@ class ScreenReaderService : AccessibilityService() {
         keyboardPassRegion.setEmpty()
         if (inputWindows.isNotEmpty() && !brailleTakingTouches && !lockSuspended &&
             !TrainingState.isActive && android.os.Build.VERSION.SDK_INT >= 33 &&
-            ScreenReaderPrefs.gestureProfile(this) == ScreenReaderGestureProfile.VOICE_OVER
+            effectiveGestureProfile() == ScreenReaderGestureProfile.VOICE_OVER
         ) {
             val appWindow = applicationWindowBehindKeyboard()
             val editorRoot = appWindow?.root
@@ -778,8 +782,9 @@ class ScreenReaderService : AccessibilityService() {
                 .maxWithOrNull(compareBy({ it.isFocused }, { it.isActive }, { it.layer }))
         }.getOrNull()
 
-    private fun applyVoiceOverPassRegion() {
-        if (android.os.Build.VERSION.SDK_INT < 30 || talkBackPassArmed) return
+    private fun applyVoiceOverPassRegion(): Boolean {
+        if (android.os.Build.VERSION.SDK_INT < 30) return false
+        if (talkBackPassArmed) return true
         val region = android.graphics.Region()
         if (touchModeActive && appliedGestureProfile == ScreenReaderGestureProfile.VOICE_OVER &&
             !keyboardSuspended && !lockSuspended
@@ -787,8 +792,12 @@ class ScreenReaderService : AccessibilityService() {
             region.op(edgePassRegion, android.graphics.Region.Op.UNION)
             if (!exploreKeyboard) region.op(keyboardPassRegion, android.graphics.Region.Op.UNION)
         }
-        runCatching { setTouchExplorationPassthroughRegion(android.view.Display.DEFAULT_DISPLAY, region) }
+        if (touchModeActive && !keyboardSuspended && !lockSuspended) {
+            region.op(fallbackTapRegion, android.graphics.Region.Op.UNION)
+        }
+        return runCatching { setTouchExplorationPassthroughRegion(android.view.Display.DEFAULT_DISPLAY, region) }
             .onFailure { android.util.Log.w(ScreenReaderPrefs.TAG, "Az érintési terület nem állítható be.", it) }
+            .isSuccess
     }
 
     /** Kell-e most futnia az olvasónak a jelenlegi alkalmazásban? */
@@ -861,6 +870,7 @@ class ScreenReaderService : AccessibilityService() {
             "elterben: $pkg (sajat=$own) -> olvaso ${if (shouldRun) "BE" else "KI"}"
         )
 
+        val previousGestureKey = appliedGestureKey
         val wasRunning = touchModeActive
         // MIÉRT: ha közben billentyűzet van fent, NEM vesszük vissza az
         // érintéseket — a billentyűzet-figyelő csak VÁLTOZÁSKOR szól, így
@@ -879,14 +889,14 @@ class ScreenReaderService : AccessibilityService() {
         // MIÉRT: az ÁLLÍTÁS (sebesség, csúszka) is az előző apphoz tartozott;
         // bent ragadva az új appban a söprések állítanának lépkedés helyett.
         allitasBezar(csendben = true)
+        if (shouldRun) restoreAppSettings(pkg)
 
         when {
             shouldRun && !wasRunning -> {
                 sounds?.play(ScreenReaderSounds.Sound.ON)
                 // ALKALMAZÁSONKÉNTI BEÁLLÍTÁS: ott folytatjuk, ahol legutóbb
                 // abbahagytuk ebben az alkalmazásban (pl. böngészőben címsorok).
-                restoreAppSettings(pkg)
-                tts?.speak("${appLabelOf(pkg)}. Képernyőolvasó bekapcsolva.")
+                tts?.speak("${appLabelOf(pkg)}. Képernyőolvasó bekapcsolva. Gesztusprofil: ${effectiveGestureSelection().label}.")
                 ScreenReaderPrefs.reportSuccess(this)
                 // AUTOMATIKUS FELOLVASÁS: mondja el, mi van a képernyőn, hogy
                 // ne kelljen vakon tapogatózni.
@@ -894,6 +904,9 @@ class ScreenReaderService : AccessibilityService() {
                     handler.postDelayed({ autoReadScreen() }, 900L)
                 }
                 announcePendingCapture()
+            }
+            shouldRun && wasRunning && previousGestureKey != appliedGestureKey -> {
+                tts?.speak("${appLabelOf(pkg)}. Gesztusprofil: ${effectiveGestureSelection().label}.")
             }
             // Kilépéskor is jelezzük — enélkül nem lehet tudni, hogy már nem
             // az olvasó kezeli az érintéseket.
@@ -910,6 +923,7 @@ class ScreenReaderService : AccessibilityService() {
         val title = windows.firstOrNull { it.id == root.windowId }?.title?.toString().orEmpty()
         val next = ReaderWindow(packageName, root.windowId, title)
         if (next == readerWindow) return
+        includeUnlabelledControls = false
 
         profileMenu = emptyList()
         profileReadingPaused = false
@@ -941,7 +955,7 @@ class ScreenReaderService : AccessibilityService() {
 
     /** Az alkalmazáshoz mentett mód és részletesség visszaállítása. */
     private fun restoreAppSettings(pkg: String) {
-        if (ScreenReaderPrefs.gestureProfile(this) != ScreenReaderGestureProfile.SUPER_DL) {
+        if (effectiveGestureProfile() != ScreenReaderGestureProfile.SUPER_DL) {
             mode = NavigationMode.ALL
             granularity = profileReadingControl.unit
             return
@@ -1050,6 +1064,9 @@ class ScreenReaderService : AccessibilityService() {
          */
         fun speakGestureHelp(): String = listOf(
             "A képernyőolvasó mozdulatai.",
+            "Három ujjal egyszeri koppintás: képernyőolvasó menü. " +
+                "Ott fel-le választasz, jobbra belépsz, balra bezárod. " +
+                "Itt találod a képernyő szöveges áttekintését és másolását is.",
             "EGY UJJAL — mozgás.",
             "Söprés le: következő. Söprés fel: előző.",
             "Söprés jobbra: megnyomás. Söprés balra: vissza.",
@@ -1109,9 +1126,31 @@ class ScreenReaderService : AccessibilityService() {
      * tényleg dolgozunk — így a SuperDL saját felületén és kikapcsolt állapotban
      * semmit nem változtatunk a telefon megszokott működésén.
      */
+    private fun effectiveGestureSelection(): AppGestureProfilePolicy.Selection {
+        val own = currentPackage?.startsWith(packageName.removeSuffix(".debug")) == true
+        val pkg = if (TrainingState.isActive || own) null else currentPackage
+        val temporary = if (TrainingState.isActive) null else {
+            CustomGestureProfileStore.pending(this)?.profileId
+                ?: CustomGestureProfileStore.practiceId(this)
+        }
+        return AppGestureProfileStore.resolve(this, pkg, temporary?.let { "custom:$it" })
+    }
+
+    private fun effectiveGestureProfile(): ScreenReaderGestureProfile =
+        ScreenReaderGestureProfile.valueOf(effectiveGestureSelection().shell)
+
+    private fun effectiveCustomProfile(): CustomGestureProfile? =
+        effectiveGestureSelection().customId?.let { CustomGestureProfileStore.get(this, it) }
+
+    fun refreshGestureProfiles() {
+        handler.post { setTouchExploration(shouldRunInCurrentApp() && !keyboardSuspended) }
+    }
+
     private fun setTouchExploration(on: Boolean) {
-        val profile = if (on) ScreenReaderPrefs.gestureProfile(this) else appliedGestureProfile
-        if (touchModeActive == on && appliedGestureProfile == profile) return
+        val selection = if (on) effectiveGestureSelection() else null
+        val profile = selection?.let { ScreenReaderGestureProfile.valueOf(it.shell) } ?: appliedGestureProfile
+        val key = selection?.key ?: appliedGestureKey
+        if (touchModeActive == on && appliedGestureProfile == profile && appliedGestureKey == key) return
         try {
             val info = serviceInfo ?: return
             // FONTOS: a TÖBB UJJAS gesztusokat KÜLÖN kérni kell! Enélkül a
@@ -1142,10 +1181,12 @@ class ScreenReaderService : AccessibilityService() {
             serviceInfo = info
             touchModeActive = on
             if (!on || profile != ScreenReaderGestureProfile.VOICE_OVER) voiceOverPractice = false
-            if (appliedGestureProfile != profile) {
+            if (appliedGestureProfile != profile || appliedGestureKey != key) {
+                // Azonos iPhone/TalkBack minta két külön saját profilt is hordozhat.
+                updateVoiceOverTouch(false)
                 appliedGestureProfile = profile
+                appliedGestureKey = key
                 tts?.outputMuted = false
-                profileMenu = emptyList()
                 profileReadingPaused = false
                 stopContinuousReading()
                 selectionMode = false
@@ -1166,7 +1207,7 @@ class ScreenReaderService : AccessibilityService() {
             applyVoiceOverPassRegion()
             android.util.Log.i(
                 ScreenReaderPrefs.TAG,
-                "erintes-kezeles ${if (on) "BE" else "KI"}, tobb ujjas gesztusok=${multiFinger != 0}"
+                "erintes-kezeles ${if (on) "BE" else "KI"}, tobb ujjas gesztusok=${multiFinger != 0}, profil=${profile.name}, profil_azonosito=$key"
             )
         } catch (e: Exception) {
             ScreenReaderPrefs.reportFailure(this, "érintés-kezelés váltás: ${e.message}")
@@ -1275,7 +1316,7 @@ class ScreenReaderService : AccessibilityService() {
             isAllowed = {
                 touchModeActive && !keyboardSuspended && !lockSuspended && !TrainingState.isActive &&
                     ScreenReaderPrefs.isEnabled(this) &&
-                    ScreenReaderPrefs.gestureProfile(this) == ScreenReaderGestureProfile.VOICE_OVER &&
+                    effectiveGestureProfile() == ScreenReaderGestureProfile.VOICE_OVER &&
                     getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == false
             },
             onTone = { stage ->
@@ -1332,7 +1373,7 @@ class ScreenReaderService : AccessibilityService() {
         if (voiceOverTouch != null) return true
         if (android.os.Build.VERSION.SDK_INT >= 31 && touchModeActive && !keyboardSuspended &&
             !lockSuspended && !TrainingState.isActive && ScreenReaderPrefs.isEnabled(this) &&
-            ScreenReaderPrefs.gestureProfile(this) == ScreenReaderGestureProfile.VOICE_OVER
+            effectiveGestureProfile() == ScreenReaderGestureProfile.VOICE_OVER
         ) {
             if (event.gestureId == GESTURE_4_FINGER_SINGLE_TAP) {
                 val location = event.motionEvents.lastOrNull { it.pointerCount == 4 }
@@ -1362,6 +1403,7 @@ class ScreenReaderService : AccessibilityService() {
     }
 
     override fun onGesture(physicalGestureId: Int): Boolean {
+        if (touchModeActive && !keyboardSuspended && !lockSuspended) setTouchExploration(true)
         // A FELÜLET ELFORGATÁSA. A beérkező FIZIKAI mozdulatot lefordítjuk arra,
         // amit alap kezelésben ugyanez a jelentés lenne — így az alábbi teljes
         // gesztus-tábla változatlan maradhat, és nem kell két szabályrendszert
@@ -1386,7 +1428,7 @@ class ScreenReaderService : AccessibilityService() {
             return true
         }
         if (!TrainingState.isActive && consumeGestureCapture(physicalGestureId)) return true
-        val profile = ScreenReaderPrefs.gestureProfile(this)
+        val profile = effectiveGestureProfile()
         if (profile != ScreenReaderGestureProfile.SUPER_DL && !TrainingState.isActive) {
             return handleProfileGesture(profile, physicalGestureId)
         }
@@ -1411,6 +1453,10 @@ class ScreenReaderService : AccessibilityService() {
         if (customPracticeActive()) {
             if (physicalGestureId == GESTURE_4_FINGER_SINGLE_TAP) endCustomPractice()
             else speakCustomPractice(physicalGestureId)
+            return true
+        }
+        if (physicalGestureId == GESTURE_4_FINGER_SINGLE_TAP && effectiveCustomProfile() != null) {
+            openProfileActions()
             return true
         }
         if (runCustomBinding(physicalGestureId)) return true
@@ -1529,6 +1575,7 @@ class ScreenReaderService : AccessibilityService() {
                 GESTURE_3_FINGER_SWIPE_RIGHT -> { switchGranularity(finer = true); true }
                 GESTURE_3_FINGER_SWIPE_LEFT -> { switchGranularity(finer = false); true }
                 GESTURE_3_FINGER_SWIPE_DOWN -> { whereAmI(); true }
+                GESTURE_3_FINGER_SINGLE_TAP -> { openProfileActions(); true }
                 GESTURE_3_FINGER_SWIPE_UP -> { say(speakGestureHelp()); true }
 
                 // ── KERESÉS a képernyőn (kimondod, mit keresel) ───────────
@@ -1638,6 +1685,10 @@ class ScreenReaderService : AccessibilityService() {
             }
             if (handleRouteGesture(gesture)) return true
             if (handleProfileMenuGesture(gesture)) return true
+            if (gesture == GESTURE_4_FINGER_SINGLE_TAP && effectiveCustomProfile() != null) {
+                openProfileActions()
+                return true
+            }
             if (runCustomBinding(gesture)) return true
             if (blankGestureProfile()) {
                 val key = GestureKeys.keyOf(gesture)
@@ -1964,8 +2015,10 @@ class ScreenReaderService : AccessibilityService() {
     }
 
     private fun handleVoiceOverJump(first: Boolean) {
-        if (customPracticeActive()) {
-            say(if (first) "Ugrás az elejére. A minta szerint megy." else "Ugrás a végére. A minta szerint megy.")
+        if (consumeGestureKey(GestureVocabulary.RESERVED_GESTURE)) return
+        if (customPracticeActive()) { endCustomPractice(); return }
+        if (effectiveCustomProfile() != null) {
+            openProfileActions()
             return
         }
         if (voiceOverPractice) finishVoiceOverPractice()
@@ -1984,15 +2037,16 @@ class ScreenReaderService : AccessibilityService() {
     }
 
     private fun blankGestureProfile(): Boolean =
-        CustomGestureProfileStore.active(this)?.base == GestureVocabulary.EMPTY
+        effectiveCustomProfile()?.base == GestureVocabulary.EMPTY
 
     private fun customPracticeActive(): Boolean {
         val id = CustomGestureProfileStore.practiceId(this) ?: return false
-        return id == ScreenReaderPrefs.activeCustomId(this)
+        return id == effectiveGestureSelection().customId
     }
 
     private fun endCustomPractice() {
         CustomGestureProfileStore.clearPractice(this)
+        refreshGestureProfiles()
         say("Gyakorlás bezárva.")
     }
 
@@ -2018,11 +2072,13 @@ class ScreenReaderService : AccessibilityService() {
         val pending = CustomGestureProfileStore.pending(this) ?: return false
         if (key == GestureVocabulary.RESERVED_GESTURE) {
             CustomGestureProfileStore.clearPending(this)
+            refreshGestureProfiles()
             say("Hozzárendelés megszakítva.")
             return true
         }
         val profile = CustomGestureProfileStore.get(this, pending.profileId) ?: run {
             CustomGestureProfileStore.clearPending(this)
+            refreshGestureProfiles()
             say("A profil már nincs meg.")
             return true
         }
@@ -2030,6 +2086,7 @@ class ScreenReaderService : AccessibilityService() {
             is AssignResult.Saved -> {
                 CustomGestureProfileStore.save(this, result.profile)
                 CustomGestureProfileStore.clearPending(this)
+                refreshGestureProfiles()
                 say(
                     "Mentve. ${GestureVocabulary.gestureLabel(key)} mostantól " +
                         "${GestureVocabulary.commandLabel(pending.command)}."
@@ -2037,6 +2094,7 @@ class ScreenReaderService : AccessibilityService() {
             }
             is AssignResult.Occupied -> {
                 CustomGestureProfileStore.clearPending(this)
+                refreshGestureProfiles()
                 val motion = GestureVocabulary.gestureLabel(key)
                 val other = GestureVocabulary.commandLabel(result.command)
                 val wanted = GestureVocabulary.commandLabel(pending.command)
@@ -2060,6 +2118,7 @@ class ScreenReaderService : AccessibilityService() {
             }
             AssignResult.Reserved -> {
                 CustomGestureProfileStore.clearPending(this)
+                refreshGestureProfiles()
                 say("A négyujjas koppintás a kilépésé. Ez a mozdulat nem adható más parancshoz.")
             }
             else -> say("Ezt a mozdulatot nem tudom hozzárendelni. Próbálj egy másikat.")
@@ -2074,7 +2133,7 @@ class ScreenReaderService : AccessibilityService() {
     }
 
     private fun speakCustomPracticeKey(key: String) {
-        val custom = CustomGestureProfileStore.active(this)
+        val custom = effectiveCustomProfile()
         val motion = GestureVocabulary.gestureLabel(key)
         val command = custom?.let { GestureProfiles.commandFor(it, key) }
         when {
@@ -2085,9 +2144,9 @@ class ScreenReaderService : AccessibilityService() {
     }
 
     private fun activeGestureHelp(): String {
-        val custom = CustomGestureProfileStore.active(this)
+        val custom = effectiveCustomProfile()
         if (custom != null) return GestureProfiles.summary(custom)
-        return ScreenReaderPrefs.gestureProfile(this).help ?: speakGestureHelp()
+        return effectiveGestureProfile().help ?: speakGestureHelp()
     }
 
     private fun runCustomBinding(gestureId: Int): Boolean {
@@ -2097,7 +2156,7 @@ class ScreenReaderService : AccessibilityService() {
     }
 
     private fun runCustomCommandForKey(key: String): Boolean {
-        val custom = CustomGestureProfileStore.active(this) ?: return false
+        val custom = effectiveCustomProfile() ?: return false
         val command = GestureProfiles.commandFor(custom, key) ?: return false
         if (command != "pause_or_repeat") {
             stopContinuousReading()
@@ -2107,7 +2166,7 @@ class ScreenReaderService : AccessibilityService() {
     }
 
     private fun runGestureCommand(command: String): Boolean {
-        val elementOnly = ScreenReaderPrefs.gestureProfile(this) != ScreenReaderGestureProfile.SUPER_DL
+        val elementOnly = effectiveGestureProfile() != ScreenReaderGestureProfile.SUPER_DL
         when (command) {
             "next" -> move(1, elementOnly = elementOnly)
             "previous" -> move(-1, elementOnly = elementOnly)
@@ -2164,6 +2223,11 @@ class ScreenReaderService : AccessibilityService() {
             "route" -> toggleRouteRecording()
             "label" -> labelCurrentElement()
             "copy" -> copyCurrentToClipboard()
+            "app_gestures" -> openAppGestureProfileMenu()
+            "reader_menu" -> openProfileActions()
+            "screen_text" -> openScreenTextOverview()
+            "copy_screen" -> copyVisibleScreenText()
+            "detailed_nodes" -> toggleUnlabelledControls()
             "cut" -> editProfileSelection(cut = true)
             "paste" -> pasteFromClipboard()
             "reject_call" -> rejectOrEndCall()
@@ -2182,9 +2246,49 @@ class ScreenReaderService : AccessibilityService() {
         return true
     }
 
+    private fun openAppGestureProfileMenu() {
+        val pkg = currentPackage
+        if (pkg == null || pkg.startsWith(packageName.removeSuffix(".debug"))) {
+            say("Ehhez a művelethez nyiss meg egy külső alkalmazást.")
+            return
+        }
+        val selected = effectiveGestureSelection()
+        val mappings = AppGestureProfileStore.mappings(this)
+        val assigned = mappings?.get(pkg)
+        val status = when {
+            mappings == null -> "A mentett hozzárendelések nem olvashatók. Alapértelmezett: ${selected.label}."
+            selected.unavailableAssignment -> "A mentett profil nem érhető el. Alapértelmezett: ${selected.label}."
+            assigned == null -> "Alapértelmezettet követ: ${selected.label}."
+            else -> "Külön profil: ${selected.label}."
+        }
+        val items = mutableListOf<Pair<String, () -> Unit>>(
+            "Alapértelmezett profil követése" to { saveAppGestureProfile(pkg, null) }
+        )
+        AppGestureProfileStore.available(this).forEach { profile ->
+            val mark = if (profile.key == assigned) "Kiválasztva. " else ""
+            items += "$mark${profile.label}" to { saveAppGestureProfile(pkg, profile.key) }
+        }
+        showProfileMenu("${appLabelOf(pkg)} gesztussémája. $status", items)
+    }
+
+    private fun saveAppGestureProfile(pkg: String, key: String?) {
+        if (currentPackage != pkg) { say("Az alkalmazás közben megváltozott; nem mentettem."); return }
+        if (!AppGestureProfileStore.assign(this, pkg, key)) {
+            say("A gesztusséma mentése nem sikerült. A korábbi beállítás maradt érvényben.")
+            return
+        }
+        setTouchExploration(shouldRunInCurrentApp() && !keyboardSuspended)
+        val profile = effectiveGestureSelection()
+        val scope = if (key == null) "az alapértelmezettet követi" else "külön gesztussémát használ"
+        val help = if (profile.customId != null) "Négyujjas egyszeri koppintással megnyithatod a képernyőolvasó menüt."
+            else if (profile.shell == "SUPER_DL") "Fel és le elemet vált, jobbra aktivál, balra visszalép."
+            else "Jobbra és balra elemet vált, dupla koppintással aktivál."
+        say("${appLabelOf(pkg)} $scope. Profil: ${profile.label}. $help")
+    }
+
     private fun openCustomGestureMenu() {
         val items = mutableListOf<Pair<String, () -> Unit>>()
-        val activeId = ScreenReaderPrefs.activeCustomId(this)
+        val activeId = effectiveGestureSelection().customId
         for (profile in CustomGestureProfileStore.list(this)) {
             val mark = if (profile.id == activeId) "Bekapcsolva. " else ""
             items.add(
@@ -2228,13 +2332,18 @@ class ScreenReaderService : AccessibilityService() {
             return
         }
         showProfileMenu(profile.name, listOf(
-            "Bekapcsolás" to {
+            "Beállítás alapértelmezettként" to {
                 if (ScreenReaderPrefs.selectCustomGestureProfile(this, id)) {
                     setTouchExploration(true)
-                    say("Aktív gesztusprofil: ${profile.name}.")
+                    say("Alapértelmezett gesztusprofil: ${profile.name}. Az alkalmazáshoz mentett külön séma megmarad.")
                 } else {
                     say("Ez a profil ezen az Android-verzión nem kapcsolható be.")
                 }
+            },
+            "Használat csak ebben az alkalmazásban" to {
+                val pkg = currentPackage
+                if (pkg == null) say("Nincs kiválasztott külső alkalmazás.")
+                else saveAppGestureProfile(pkg, "custom:$id")
             },
             "Mozdulatok szerkesztése" to {
                 say(
@@ -2244,9 +2353,9 @@ class ScreenReaderService : AccessibilityService() {
                 )
             },
             "Gyakorlás" to {
-                if (ScreenReaderPrefs.selectCustomGestureProfile(this, id)) {
-                    setTouchExploration(true)
+                if (AppGestureProfileStore.available(this).any { it.key == "custom:$id" }) {
                     CustomGestureProfileStore.setPractice(this, id)
+                    setTouchExploration(true)
                     say(
                         "Gyakorlás. A mozdulatot és a parancsát mondom, nem hajtom végre. " +
                             "Négy ujjal egyszer koppintva befejezheted."
@@ -2268,7 +2377,8 @@ class ScreenReaderService : AccessibilityService() {
                             ScreenReaderPrefs.selectGestureProfile(this, base)
                             setTouchExploration(true)
                         }
-                        say("${profile.name} törölve.")
+                        setTouchExploration(shouldRunInCurrentApp() && !keyboardSuspended)
+                        say("${profile.name} törölve. Az érintett alkalmazások az alapértelmezett profilt követik.")
                     },
                     "Mégsem" to { say("A profil megmaradt.") }
                 ))
@@ -2340,6 +2450,7 @@ class ScreenReaderService : AccessibilityService() {
      * mozdulatait megtartja, ezeket pedig szabad gesztusok és a menü is indítja.
      */
     private fun sharedReaderCommands(): List<Pair<String, () -> Unit>> = listOf(
+        "Gesztusséma ehhez az alkalmazáshoz" to { openAppGestureProfileMenu() },
         "Műveletsor felvétele" to { toggleRouteRecording() },
         "Hangtérkép" to { playScreenMap() },
         "Hangtérkép nyelve" to { cycleScreenMapStyle() },
@@ -2347,6 +2458,10 @@ class ScreenReaderService : AccessibilityService() {
         "Hol vagyok" to { whereAmI() },
         "Elem elnevezése" to { labelCurrentElement() },
         "Szöveg másolása" to { copyCurrentToClipboard() },
+        "Képernyő szöveges áttekintése" to { openScreenTextOverview() },
+        "Látható képernyőszöveg másolása" to { copyVisibleScreenText() },
+        (if (includeUnlabelledControls) "Névtelen vezérlők elrejtése" else "Névtelen vezérlők megjelenítése")
+            to { toggleUnlabelledControls() },
         "Beillesztés" to { pasteFromClipboard() },
         "Hívás elutasítása vagy letétele" to { rejectOrEndCall() }
     )
@@ -2364,6 +2479,68 @@ class ScreenReaderService : AccessibilityService() {
             "Saját gesztusprofil" to { openCustomGestureMenu() },
             "Gesztussúgó" to { say(activeGestureHelp()) }
         ) + sharedReaderCommands())
+    }
+
+    /** Egyszeri pillanatkép; a jelszómezők a fölöttük aggregált szövegből is kimaradnak. */
+    private fun visibleScreenText(): ScreenTextSnapshot.Result? {
+        if (lockSuspended) { say("Zárolt képernyőről nem készül szöveges áttekintés."); return null }
+        val root = activeRootOrFallback()
+        if (root == null) { say("Az ablak szövege most nem érhető el."); return null }
+        val display = ScreenReaderDisplay.size(this)
+        val result = ScreenTextSnapshotReader.read(root, display.x, display.y)
+        if (result.lines.isEmpty()) { say("Nincs másolható látható szöveg ebben az ablakban."); return null }
+        return result
+    }
+
+    private fun openScreenTextOverview(saved: ScreenTextSnapshot.Result? = null) {
+        stopContinuousReading()
+        val snapshot = saved ?: visibleScreenText() ?: return
+        val items = mutableListOf<Pair<String, () -> Unit>>(
+            "Összes sor másolása" to { copyScreenSnapshot(snapshot) },
+            "Áttekintés frissítése" to { openScreenTextOverview() }
+        )
+        snapshot.lines.forEachIndexed { position, text ->
+            items += "${position + 1}. ${text.take(100)}" to {
+                showProfileMenu("${position + 1}. sor", listOf(
+                    "Teljes sor felolvasása" to { say(text) },
+                    "Sor másolása" to { copyScreenSnapshot(ScreenTextSnapshot.Result(listOf(text), false)) },
+                    "Vissza az áttekintéshez" to { openScreenTextOverview(snapshot) }
+                ))
+            }
+        }
+        val limit = if (snapshot.truncated) " Részleges áttekintés: elértem az olvasási korlátot." else ""
+        showProfileMenu("Képernyő látható szövege. ${snapshot.lines.size} sor.$limit", items)
+    }
+
+    private fun copyVisibleScreenText() {
+        stopContinuousReading()
+        visibleScreenText()?.let { copyScreenSnapshot(it) }
+    }
+
+    private fun copyScreenSnapshot(snapshot: ScreenTextSnapshot.Result) {
+        try {
+            val clipboard = getSystemService(android.content.ClipboardManager::class.java)
+                ?: error("Nincs vágólap")
+            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Super DL képernyőszöveg", snapshot.text))
+            val limit = if (snapshot.truncated) " Az áttekintés részleges." else ""
+            sounds?.play(ScreenReaderSounds.Sound.ACTIVATE)
+            say("${snapshot.lines.size} sor másolva.$limit")
+        } catch (_: Exception) {
+            sounds?.play(ScreenReaderSounds.Sound.ERROR)
+            say("A képernyőszöveg másolása nem sikerült.")
+        }
+    }
+
+    private fun toggleUnlabelledControls() {
+        val anchor = FocusAnchor.of(filtered.getOrNull(index), index)
+        includeUnlabelledControls = !includeUnlabelledControls
+        clearNodes()
+        nodesStale = true
+        ensureNodes()
+        val found = FocusAnchor.findIn(anchor, filtered)
+        if (found >= 0) index = found
+        val state = if (includeUnlabelledControls) "megjelennek" else "rejtve maradnak"
+        say("A névtelen vezérlők ebben az ablakban $state. ${filtered.size} bejárható elem.")
     }
 
     private fun openReadingBookmarks() {
@@ -2737,9 +2914,13 @@ class ScreenReaderService : AccessibilityService() {
     }
 
     private fun showProfileMenu(title: String, items: List<Pair<String, () -> Unit>>) {
+        if (items.isEmpty()) { say("Nincs választható menüpont."); return }
         profileMenu = items
         profileMenuIndex = 0
-        say("$title. ${items.first().first}. Jobbra vagy balra lépés. Dupla koppintás a választáshoz.")
+        val help = if (effectiveGestureProfile() == ScreenReaderGestureProfile.SUPER_DL) {
+            "Fel vagy le választás. Jobbra megnyitás, balra vissza."
+        } else "Jobbra vagy balra lépés. Dupla koppintás a választáshoz."
+        say("$title. ${items.first().first}. $help")
     }
 
     private fun closeProfileMenu() {
@@ -2749,18 +2930,23 @@ class ScreenReaderService : AccessibilityService() {
 
     private fun handleProfileMenuGesture(gesture: Int): Boolean {
         if (profileMenu.isEmpty()) return false
-        when (gesture) {
-            GESTURE_SWIPE_RIGHT, GESTURE_SWIPE_LEFT, GESTURE_SWIPE_UP, GESTURE_SWIPE_DOWN -> {
-                val step = if (gesture == GESTURE_SWIPE_RIGHT || gesture == GESTURE_SWIPE_DOWN) 1 else -1
+        val native = effectiveGestureProfile() == ScreenReaderGestureProfile.SUPER_DL
+        val menuGesture = if (native) com.superdl.launcher.gestures.AccessibilityGestureMap.toNormal(gesture)
+            else gesture
+        val action = ReaderMenuNavigation.action(native, GestureKeys.keyOf(menuGesture))
+        when (action) {
+            ReaderMenuNavigation.Action.NEXT, ReaderMenuNavigation.Action.PREVIOUS -> {
+                val step = if (action == ReaderMenuNavigation.Action.NEXT) 1 else -1
                 profileMenuIndex = (profileMenuIndex + step + profileMenu.size) % profileMenu.size
                 say(profileMenu[profileMenuIndex].first)
             }
-            GESTURE_DOUBLE_TAP -> {
-                val action = profileMenu[profileMenuIndex].second
+            ReaderMenuNavigation.Action.ACTIVATE -> {
+                val selected = profileMenu[profileMenuIndex].second
                 profileMenu = emptyList()
-                action()
+                selected()
             }
-            GESTURE_SWIPE_DOWN_AND_LEFT, GESTURE_3_FINGER_SINGLE_TAP -> closeProfileMenu()
+            ReaderMenuNavigation.Action.CLOSE -> closeProfileMenu()
+            null -> Unit
         }
         return true
     }
@@ -4162,7 +4348,7 @@ class ScreenReaderService : AccessibilityService() {
         if (!endCallIfActive()) say("Nincs folyamatban lévő hívás.")
     }
 
-    private fun routeRecordingGestureName(): String = when (ScreenReaderPrefs.gestureProfile(this)) {
+    private fun routeRecordingGestureName(): String = when (effectiveGestureProfile()) {
         ScreenReaderGestureProfile.TALKBACK -> "három ujjal jobbra"
         ScreenReaderGestureProfile.VOICE_OVER -> "balra majd fel"
         ScreenReaderGestureProfile.SUPER_DL -> "balra majd fel"
@@ -4901,7 +5087,7 @@ class ScreenReaderService : AccessibilityService() {
         } catch (_: Exception) {
             null
         }
-        if (ScreenReaderPrefs.gestureProfile(this) != ScreenReaderGestureProfile.SUPER_DL) {
+        if (effectiveGestureProfile() != ScreenReaderGestureProfile.SUPER_DL) {
             if (node == null) return
             ensureNodes()
             val match = filtered.indexOf(node)
@@ -5022,17 +5208,9 @@ class ScreenReaderService : AccessibilityService() {
         say("Fókusz: ${describeWithCustomLabel(node)}. Jobbra söprés a megnyomáshoz.")
     }
 
-    private fun screenWidth(): Int = try {
-        resources.displayMetrics.widthPixels
-    } catch (_: Exception) {
-        1080
-    }
+    private fun screenWidth(): Int = ScreenReaderDisplay.size(this).x
 
-    private fun screenHeight(): Int = try {
-        resources.displayMetrics.heightPixels
-    } catch (_: Exception) {
-        1920
-    }
+    private fun screenHeight(): Int = ScreenReaderDisplay.size(this).y
 
     private fun ensureNodes() {
         // Csak akkor olvasunk újra, ha üres a lista VAGY jelezték, hogy elavult.
@@ -5051,11 +5229,13 @@ class ScreenReaderService : AccessibilityService() {
         val currentAnchor = FocusAnchor.of(filtered.getOrNull(index), index)
         clearNodes()
         val root = activeRootOrFallback()
+        val displaySize = ScreenReaderDisplay.size(this)
         nodes = ScreenReaderNavigator.collectNodes(
             root,
             includeDocumentStructure = appliedGestureProfile == ScreenReaderGestureProfile.VOICE_OVER,
-            screenWidth = screenWidth(),
-            screenHeight = screenHeight()
+            screenWidth = displaySize.x,
+            screenHeight = displaySize.y,
+            includeUnlabelledControls = includeUnlabelledControls
         )
         nodesStale = false
         changeMonitor.onRebuilt()
@@ -5849,6 +6029,8 @@ class ScreenReaderService : AccessibilityService() {
      * kézzel megy, az a rögzített műveletsorban is menni fog.
      */
     private fun pressNode(node: AccessibilityNodeInfo): Boolean {
+        // Folyamatban lévő befecskendezést nem szakítunk meg új aktiválással.
+        if (fallbackTapSession.pending) return false
         // A NAPLÓ MEGMONDJA, MELYIK ÚT MENT. A TikTok Live lapfülénél (2026-09-25)
         // nem derült ki, miért nem történt semmit — mert csendben siker lett.
         if (ScreenReaderNavigator.activate(node)) {
@@ -5873,99 +6055,98 @@ class ScreenReaderService : AccessibilityService() {
      * HOSSZÚ NYOMÁS ugyanígy: ha a rendes kérés nem megy, az ujjat a
      * rendszer hosszú-nyomás idejénél kicsit tovább tartjuk az elemen.
      */
-    private fun longPressNode(node: AccessibilityNodeInfo): Boolean =
-        ScreenReaderNavigator.longPress(node) ||
-            tapAtNode(
-                node,
-                android.view.ViewConfiguration.getLongPressTimeout().toLong() + 300L
-            )
+    private fun longPressNode(node: AccessibilityNodeInfo): Boolean {
+        if (fallbackTapSession.pending) return false
+        return ScreenReaderNavigator.longPress(node) ||
+            tapAtNode(node, android.view.ViewConfiguration.getLongPressTimeout().toLong() + 300L)
+    }
 
     /**
-     * VALÓDI KOPPINTÁS AZ ELEM KÖZEPÉRE — a végső tartalék.
-     *
-     * A HIBA, AMIT EZ JAVÍT (Alph, 2026-09-25, TikTok kamera): a látható
-     * gombokra — hang hozzáadása, kameraváltás, vaku, időzítő, 15 mp, FOTÓ,
-     * a felvétel gombja, Közlés, Alkotás — az olvasó azt mondta: „nem
-     * nyomható meg". Pedig megnyomhatók: egy látó ujja megnyomja őket.
-     *
-     * Az ok: ezek az alkalmazások a gombjaikat NEM jelölik megnyomhatónak az
-     * akadálymentesítési fán, hanem saját maguk figyelik az ujjat. A
-     * megnyomás-kérés ezért sehova nem ér célba. A TalkBack ilyenkor VALÓDI
-     * koppintást küld az elem közepére — mi eddig nem, és feladtuk.
-     *
-     * Mostantól ugyanezt tesszük. Ehhez a szolgáltatásnak kell a
-     * canPerformGestures jog (screen_reader_service.xml). A kiküldött
-     * koppintást az érintés-felfedezés nem fogja el: egyenesen az
-     * alkalmazáshoz megy, mintha ujj érte volna.
+     * Fizikai aktiválás az Android műveletét elutasító egyedi vezérlőknek.
+     * MIÉRT: dispatchGesture(true) csak a küldést igazolja. A régi egyetlen
+     * koppintást az érintéses felfedezés fókuszálássá alakíthatta, így a
+     * TikTok Alkotás/LIVE fül nem kapott kattintást, bár a callback lefutott.
      */
     private fun tapAtNode(node: AccessibilityNodeInfo, holdMs: Long = 60L): Boolean {
         val r = android.graphics.Rect()
         try {
-            node.refresh()
-            // Amit a felhasználó nem lát, arra nem koppintunk: egy lapozó
-            // takart oldala vagy egy becsukott fiók eleme a fában ott van, de
-            // a helyén egy MÁSIK gomb áll — azt nyomnánk meg helyette.
-            if (!node.isVisibleToUser) {
-                android.util.Log.i(ScreenReaderPrefs.TAG, "tartalek koppintas: az elem nem lathato")
-                return false
-            }
+            if (!node.refresh() || !node.isVisibleToUser || !node.isEnabled) return false
+            val activeRoot = activeRootOrFallback() ?: return false
+            if (activeRoot.windowId != node.windowId) return false
             node.getBoundsInScreen(r)
-        } catch (e: Exception) {
-            android.util.Log.i(ScreenReaderPrefs.TAG, "tartalek koppintas: elem hiba ${e.message}")
-            return false
-        }
-        android.util.Log.i(ScreenReaderPrefs.TAG, "tartalek koppintas: elem helye $r")
-        // CSAK A LÁTHATÓ RÉSZ KÖZEPÉRE. A TikTok alsó lapfülei (Közlés,
-        // Alkotás, Live) egy vízszintes sávban ülnek, és a szélső félig
-        // kilóg a képernyőről. A teljes elem közepe ilyenkor a képernyőn
-        // KÍVÜL esne, és a koppintás a semmibe menne. Ezért előbb levágjuk
-        // az elemet a képernyő méretére, és annak a közepét érintjük.
-        // A TELJES kijelző mérete — a navigációs sávval együtt. A sima
-        // displayMetrics a sáv nélküli magasságot adhatja, és akkor az alsó
-        // lapfülek „kilógnának" belőle.
-        val real = android.graphics.Point()
-        try {
-            @Suppress("DEPRECATION")
-            (getSystemService(WINDOW_SERVICE) as android.view.WindowManager).defaultDisplay.getRealSize(real)
         } catch (_: Exception) {
-        }
-        val w = if (real.x > 0) real.x else resources.displayMetrics.widthPixels
-        val h = if (real.y > 0) real.y else resources.displayMetrics.heightPixels
-        if (!r.intersect(0, 0, w, h)) {
-            android.util.Log.i(ScreenReaderPrefs.TAG, "tartalek koppintas: kivul esik ($w x $h)")
             return false
         }
-        // Láthatatlan vagy képernyőn kívüli elemre nem koppintunk vakon.
-        if (r.width() <= 0 || r.height() <= 0) return false
-        val x = r.exactCenterX()
-        val y = r.exactCenterY()
-        return try {
-            val path = android.graphics.Path().apply { moveTo(x, y) }
-            val gesture = android.accessibilityservice.GestureDescription.Builder()
-                .addStroke(
-                    android.accessibilityservice.GestureDescription.StrokeDescription(path, 0L, holdMs)
-                )
-                .build()
-            // A rendszer VISSZASZÓL, hogy a koppintás tényleg lement-e, vagy
-            // valami (pl. egy másik érintés) megszakította. Ezt is naplózzuk.
-            val visszajelzes = object : GestureResultCallback() {
+        val displaySize = ScreenReaderDisplay.size(this)
+        if (displaySize.x <= 0 || displaySize.y <= 0 ||
+            !r.intersect(0, 0, displaySize.x, displaySize.y) || r.isEmpty) return false
+
+        val token = fallbackTapSession.begin() ?: return false
+        val plan = FallbackTapPlan.create(
+            touchModeActive, android.os.Build.VERSION.SDK_INT >= 30,
+            holdMs, android.view.ViewConfiguration.getTapTimeout().toLong()
+        )
+        val timeout = Runnable {
+            if (finishFallbackTap(token)) {
+                android.util.Log.w(ScreenReaderPrefs.TAG, "tartalek koppintas: visszajelzesi idokorlat")
+            }
+        }
+        try {
+            if (plan.passthrough) {
+                // Csak a cél középpontja körül: a többi érintés és a profil
+                // billentyűzet-/élterületei a megszokott kezelésben maradnak.
+                val x = r.centerX()
+                val y = r.centerY()
+                fallbackTapRegion.set(x, y, x + 1, y + 1)
+                check(applyVoiceOverPassRegion()) { "A célpont érintési területe nem állítható be." }
+            }
+            val path = android.graphics.Path().apply { moveTo(r.centerX().toFloat(), r.centerY().toFloat()) }
+            val builder = android.accessibilityservice.GestureDescription.Builder()
+            plan.strokes.forEach { stroke ->
+                builder.addStroke(android.accessibilityservice.GestureDescription.StrokeDescription(
+                    path, stroke.startMs, stroke.durationMs
+                ))
+            }
+            val callback = object : GestureResultCallback() {
                 override fun onCompleted(d: android.accessibilityservice.GestureDescription?) {
-                    android.util.Log.i(ScreenReaderPrefs.TAG, "tartalek koppintas: LEMENT")
+                    handler.removeCallbacks(timeout)
+                    finishFallbackTap(token)
+                    android.util.Log.i(ScreenReaderPrefs.TAG, "tartalek koppintas: LEMENT, atengedes=${plan.passthrough}")
                 }
+
                 override fun onCancelled(d: android.accessibilityservice.GestureDescription?) {
-                    android.util.Log.i(ScreenReaderPrefs.TAG, "tartalek koppintas: MEGSZAKADT")
+                    handler.removeCallbacks(timeout)
+                    if (finishFallbackTap(token)) {
+                        android.util.Log.w(ScreenReaderPrefs.TAG, "tartalek koppintas: MEGSZAKADT, nincs ujrakuldes")
+                        sounds?.play(ScreenReaderSounds.Sound.ERROR)
+                        tts?.speak("Az érintés megszakadt. Próbáld újra.")
+                    }
                 }
             }
-            val ment = dispatchGesture(gesture, visszajelzes, null)
-            android.util.Log.i(
-                ScreenReaderPrefs.TAG,
-                "tartalek koppintas ($x, $y): ${if (ment) "elkuldve" else "elutasitva"}"
-            )
-            ment
-        } catch (e: Exception) {
-            android.util.Log.w(ScreenReaderPrefs.TAG, "tartalek koppintas hiba: ${e.message}")
-            false
+            handler.postDelayed(timeout, plan.timeoutMs)
+            val sent = dispatchGesture(builder.build(), callback, handler)
+            if (!sent) {
+                handler.removeCallbacks(timeout)
+                finishFallbackTap(token)
+            }
+            android.util.Log.i(ScreenReaderPrefs.TAG,
+                "tartalek koppintas (${r.centerX()}, ${r.centerY()}): elkuldve=$sent, atengedes=${plan.passthrough}")
+            return sent
+        } catch (error: Exception) {
+            handler.removeCallbacks(timeout)
+            finishFallbackTap(token)
+            android.util.Log.w(ScreenReaderPrefs.TAG, "tartalek koppintas hiba", error)
+            return false
         }
+    }
+
+    private fun finishFallbackTap(token: Long): Boolean {
+        if (!fallbackTapSession.finish(token)) return false
+        fallbackTapRegion.setEmpty()
+        // A pillanatnyi billentyűzet- és élterületekből állítjuk vissza,
+        // nem egy korábbi állapotot írunk rá az időközben változott képernyőre.
+        applyVoiceOverPassRegion()
+        return true
     }
 
     override fun onInterrupt() {
@@ -5973,6 +6154,8 @@ class ScreenReaderService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        fallbackTapSession.cancel()
+        fallbackTapRegion.setEmpty()
         if (live === this) live = null
         unregisterUnlockWatcher()
         clearTalkBackPass()

@@ -447,6 +447,7 @@ enum class MenuAction {
     GAME_BLACKJACK,            // Blackjack
     GAME_POKER,                // Póker – ötlapos húzás
     GAME_SLOT,                 // Félkarú rabló – nyerőgép
+    GAME_KPO,                  // Kő, papír, olló – és Répa, nyuszi, pisztoly (gép ellen és online)
     GAME_MILLE_BORNES,         // Mille Bornes – ezer mérföld
     CHAT_OPEN,                 // Csevejcenter – valós idejű csevegő (Ably-szoba)
     TELEGRAM_OPEN,             // Telegram kliens – csak helyi fejlesztői változat
@@ -921,6 +922,7 @@ object MenuTree {
             MenuItem("game_poker", "Póker ötlapos húzás", MenuAction.GAME_POKER),
             MenuItem("game_slot", "Félkarú rabló", MenuAction.GAME_SLOT),
             MenuItem("game_mille_bornes", "Mille Bornes", MenuAction.GAME_MILLE_BORNES),
+            MenuItem("game_kpo", "Kő, papír, olló – és répa, nyuszi, pisztoly", MenuAction.GAME_KPO),
             // JÁTÉKSZABÁLYOK — Alph kérése (2026-09-03): „legyen a játékoknál
             // szabály súgó is, mert lehet hogy van aki nem ismeri de játszaná
             // ha megértené". Ezek nem a menüépítő automatikus Súgó-pontjai:
@@ -934,6 +936,7 @@ object MenuTree {
                 MenuItem("help::game_poker", "Póker szabályai", MenuAction.HELP),
                 MenuItem("help::game_slot", "Félkarú rabló szabályai", MenuAction.HELP),
                 MenuItem("help::game_mille_bornes", "Mille Bornes szabályai", MenuAction.HELP),
+                MenuItem("help::game_kpo", "Kő, papír, olló szabályai", MenuAction.HELP),
                 MenuItem("game_rules_back", "Vissza a játékokhoz", MenuAction.SUBMENU)
             )),
             MenuItem("games_back", "Vissza a főmenübe", MenuAction.SUBMENU)

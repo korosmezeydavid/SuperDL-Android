@@ -28,6 +28,9 @@ object ScreenReaderPrefs {
     private const val KEY_GESTURE_PROFILE = "gesture_profile"
     private const val CUSTOM_PREFIX = "custom:"
 
+    internal fun selectedGestureProfileKey(context: Context): String =
+        prefs(context).getString(KEY_GESTURE_PROFILE, null) ?: "SUPER_DL"
+
     internal fun activeCustomId(context: Context): String? {
         val saved = prefs(context).getString(KEY_GESTURE_PROFILE, null) ?: return null
         return saved.removePrefix(CUSTOM_PREFIX).takeIf { saved.startsWith(CUSTOM_PREFIX) }

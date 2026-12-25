@@ -354,6 +354,12 @@
             android:theme="@style/Theme.SuperDL" />
 
         <activity
+            android:name=".games.kpo.KpoActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.SuperDL" />
+
+        <activity
             android:name=".games.millebornes.MilleBornesActivity"
             android:exported="false"
             android:screenOrientation="portrait"
@@ -845,6 +851,11 @@
             android:name=".screenreader.GestureProfileActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.SuperDL" />
+
+        <activity
+            android:name=".screenreader.AppGestureProfilesActivity"
+            android:exported="false"
             android:theme="@style/Theme.SuperDL" />
 
         <!-- Címkekezelő: a saját elnevezések listája, átnevezés, törlés. -->

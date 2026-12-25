@@ -20,7 +20,7 @@ object PodcastDownloadHelper {
     private const val TAG = "SuperDL.PodcastDl"
     private const val PREFS = "superdl"
     private const val KEY_DOWNLOADS = "podcast_downloads"
-    private const val MAX_AUDIO_REDIRECTS = 5
+    private const val MAX_AUDIO_REDIRECTS = 20
 
     /** Az RSS-ben szereplő HTTP MP3 cím HTTPS-re is átirányíthat. */
     internal fun resolveAudioRedirect(current: URL, location: String): URL {
@@ -52,7 +52,8 @@ object PodcastDownloadHelper {
             if (redirects == MAX_AUDIO_REDIRECTS || location.isNullOrBlank()) {
                 throw java.io.IOException("Túl sok vagy hibás podcast-átirányítás")
             }
-            url = resolveAudioRedirect(url, location)
+            url = URL(kovetkezoCim(url.toString(), code, location)
+                ?: throw java.io.IOException("Hibás podcast-átirányítás"))
         }
         throw java.io.IOException("Túl sok podcast-átirányítás")
     }
@@ -326,22 +327,49 @@ object PodcastDownloadHelper {
         }
         val target = fileFor(context, ep)
         if (target.exists()) return true
+        val elso = letoltIde(context, ep, target)
+        if (elso == null) return true
+        // TARTALÉK HELY. Ha a hálózat rendben volt, de a közös Letöltések
+        // mappába nem sikerült írni (egyes gyártók lezárják), a saját mappába
+        // próbáljuk még egyszer. A fenti megjegyzés eddig is ezt ígérte, de
+        // csak akkor teljesült, ha a mappa már előre írhatatlannak mutatta magát.
+        val sajat = File(sajatMappa(context), fajlnev(ep))
+        if (elso.startsWith("IRAS:") && sajat.absolutePath != target.absolutePath) {
+            val masodik = letoltIde(context, ep, sajat)
+            if (masodik == null) return true
+            utolsoHiba(context, ep, "$elso; tartalék hely: $masodik")
+            return false
+        }
+        utolsoHiba(context, ep, elso)
+        return false
+    }
+
+    /**
+     * EGY PRÓBA EGY ADOTT HELYRE. Siker esetén null, különben a hiba rövid
+     * leírása („HALO: …" – a hálózat, „IRAS: …" – a tároló volt a gond).
+     */
+    private fun letoltIde(context: Context, ep: PodcastEpisode, target: File): String? {
         // MIÉRT .part: ha a letöltést megölik (akku, rendszer), a félkész fájl
         // eddig a végleges néven maradt, és késznek látszott. Csak a hiánytalan
         // letöltés kapja meg a végleges nevet.
         val part = File(target.parentFile, target.name + ".part")
         var conn: HttpURLConnection? = null
+        // Melyik lépésnél tartunk – ebből tudjuk, a hálózat vagy a tároló hibázott.
+        var fazis = "HALO"
         return try {
             conn = openAudioConnection(ep.audioUrl)
-            if (conn.responseCode !in 200..299) {
-                Log.w(TAG, "download HTTP ${conn.responseCode}: ${ep.audioUrl}")
-                return false
-            }
-            conn.inputStream.use { input ->
-                part.outputStream().use { output ->
-                    input.copyTo(output, 64 * 1024)
+            val kod = conn.responseCode
+            if (kod !in 200..299) return "HALO: HTTP $kod"
+            val input = conn.inputStream
+            fazis = "IRAS"
+            val output = part.outputStream()
+            fazis = "HALO"
+            input.use { inp ->
+                output.use { out ->
+                    inp.copyTo(out, 64 * 1024)
                 }
             }
+            fazis = "IRAS"
             if (!part.renameTo(target)) {
                 // Ha az átnevezés nem megy (egyes tárolókon), másolással pótoljuk.
                 part.copyTo(target, overwrite = true)
@@ -352,7 +380,7 @@ object PodcastDownloadHelper {
             // csak újraindítás után látnák meg — a felhasználó pedig azt
             // hinné, hogy a letöltés nem sikerült.
             ertesitsAFajlkezelot(context, target)
-            true
+            null
         } catch (e: Exception) {
             Log.w(TAG, "download failed", e)
             try {
@@ -360,10 +388,59 @@ object PodcastDownloadHelper {
                 if (target.exists()) target.delete()
             } catch (_: Exception) {
             }
-            false
+            val elotag = hibaFajta(fazis, e.message)
+            "$elotag: ${e.javaClass.simpleName}: ${e.message ?: ""}".take(200)
         } finally {
             conn?.disconnect()
         }
+    }
+
+    /**
+     * Másolás közben a hiba lehet a hálózaté és a tárolóé is; a rendszer
+     * hibakódja (EACCES, ENOSPC …) dönti el. Tiszta függvény, egységteszt fedi.
+     */
+    internal fun hibaFajta(fazis: String, uzenet: String?): String {
+        val m = uzenet ?: ""
+        if (listOf("EACCES", "ENOSPC", "EROFS", "EPERM").any { m.contains(it) }) return "IRAS"
+        return fazis
+    }
+
+    /**
+     * Átirányításnál a következő cím (http és https között is), különben null.
+     * Tiszta függvény, hogy egységteszt fedje.
+     */
+    internal fun kovetkezoCim(jelenlegi: String, kod: Int, location: String?): String? {
+        if (kod !in setOf(301, 302, 303, 307, 308)) return null
+        if (location.isNullOrBlank()) return null
+        return try {
+            val uj = URL(URL(jelenlegi), location.trim())
+            if (uj.protocol == "http" || uj.protocol == "https") uj.toString() else null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private const val KEY_LAST_ERROR = "podcast_download_last_error"
+
+    /** Az utolsó sikertelen letöltés oka – a hibajelentés viszi magával. */
+    private fun utolsoHiba(context: Context, ep: PodcastEpisode, ok: String) {
+        try {
+            val ido = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.getDefault())
+                .format(java.util.Date())
+            val sor = "$ido · ${ep.podcastTitle.take(60)} / ${ep.title.take(60)} · " +
+                "${azonosito(ep.audioUrl).take(120)} · $ok"
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit().putString(KEY_LAST_ERROR, sor).apply()
+        } catch (_: Exception) {
+        }
+    }
+
+    /** A hibajelentésnek: az utolsó sikertelen podcast-letöltés, vagy üres. */
+    fun utolsoHibaSzoveg(context: Context): String = try {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_LAST_ERROR, "") ?: ""
+    } catch (_: Exception) {
+        ""
     }
 
     /** A letöltött epizódok (a helyi fájlra mutató audioUrl-lel). */

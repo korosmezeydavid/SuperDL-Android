@@ -29,6 +29,7 @@ class GestureProfileActivity : Activity() {
         data class BuiltIn(val profile: ScreenReaderGestureProfile) : Row()
         data class Own(val id: String) : Row()
         data class Catalog(val profile: CustomGestureProfile) : Row()
+        data object AppProfiles : Row()
         data object NewProfile : Row()
         data object ImportFile : Row()
     }
@@ -146,7 +147,7 @@ class GestureProfileActivity : Activity() {
         val catalog = GesturePackStore.all(this)
             .filter { !GesturePackStore.isDiscarded(this, it.id) }
             .map { Row.Catalog(it) }
-        rows = builtIn.map { Row.BuiltIn(it) } + own + catalog + Row.NewProfile + Row.ImportFile
+        rows = builtIn.map { Row.BuiltIn(it) } + own + catalog + Row.AppProfiles + Row.NewProfile + Row.ImportFile
         if (index >= rows.size) index = 0
         titleView.text = currentLabel()
         if (speak) {
@@ -164,17 +165,18 @@ class GestureProfileActivity : Activity() {
         val activeBuiltIn = if (activeCustom == null) ScreenReaderPrefs.gestureProfile(this) else null
         return when (val row = rows.getOrNull(index)) {
             is Row.BuiltIn -> {
-                val on = if (row.profile == activeBuiltIn) "Bekapcsolva. " else ""
+                val on = if (row.profile == activeBuiltIn) "Alapértelmezett. " else ""
                 "$on${row.profile.label}."
             }
             is Row.Own -> {
                 val profile = CustomGestureProfileStore.get(this, row.id)
-                val on = if (row.id == activeCustom) "Bekapcsolva. " else ""
+                val on = if (row.id == activeCustom) "Alapértelmezett. " else ""
                 "$on${profile?.name ?: "Hiányzó profil"}. Saját. Minta: ${
                     GestureVocabulary.baseLabel(profile?.base ?: "SUPER_DL")
                 }."
             }
             is Row.Catalog -> "Katalógus. ${row.profile.name}. Minta: ${GestureVocabulary.baseLabel(row.profile.base)}."
+            Row.AppProfiles -> "Alkalmazásonkénti gesztusséma."
             Row.NewProfile -> "Új saját profil."
             Row.ImportFile -> "Profil átvétele fájlból."
             null -> "Nincs elem."
@@ -251,7 +253,7 @@ class GestureProfileActivity : Activity() {
         when (val row = rows.getOrNull(index)) {
             is Row.BuiltIn -> {
                 if (ScreenReaderPrefs.selectGestureProfile(this, row.profile)) {
-                    tts.speak("Aktív gesztusprofil: ${row.profile.label}.")
+                    tts.speak("Alapértelmezett gesztusprofil: ${row.profile.label}.")
                     showList(speak = false)
                 } else {
                     tts.speak("Ez a gesztusprofil ezen az Android-verzión nem érhető el.")
@@ -268,6 +270,7 @@ class GestureProfileActivity : Activity() {
                 titleView.text = row.profile.name
                 tts.speak(confirmQuestion() + " Jobbra átveszem, balra mégsem.")
             }
+            Row.AppProfiles -> startActivity(Intent(this, AppGestureProfilesActivity::class.java))
             Row.NewProfile -> {
                 baseIndex = 0
                 stage = Stage.BASE
@@ -364,7 +367,7 @@ class GestureProfileActivity : Activity() {
         when (actions[actionIndex]) {
             "Bekapcsolás" -> {
                 if (ScreenReaderPrefs.selectCustomGestureProfile(this, id)) {
-                    tts.speak("Aktív gesztusprofil: ${profile.name}.")
+                    tts.speak("Alapértelmezett gesztusprofil: ${profile.name}.")
                 } else {
                     tts.speak("Ez a profil ezen az Android-verzión nem kapcsolható be.")
                 }
@@ -374,7 +377,7 @@ class GestureProfileActivity : Activity() {
                 openGestures(intro = true)
             }
             "Gyakorlás" -> {
-                if (ScreenReaderPrefs.selectCustomGestureProfile(this, id)) {
+                if (AppGestureProfileStore.available(this).any { it.key == "custom:$id" }) {
                     CustomGestureProfileStore.setPractice(this, id)
                     tts.speak(
                         "Gyakorlás bekapcsolva. Menj egy másik alkalmazásba. A mozdulatot és a parancsát mondom, " +

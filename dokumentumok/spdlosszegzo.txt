@@ -3,13 +3,26 @@ SUPERDL — TELJES FUNKCIONÁLIS ÖSSZEGZŐ
 Ez a dokumentum arra készült, hogy egy MÁSIK MESTERSÉGES INTELLIGENCIA pontosan
 megértse, mit tud a SuperDL Android alkalmazás. Tömör leltár, nem marketing.
 
-Verzió: 1.86.0 (versionCode 154) | Csomag: com.superdl.launcher | Android 8.0+ (minSdk 26, target 34)
+Verzió: 1.94.0 (versionCode 165) | Csomag: com.superdl.launcher | Android 8.0+ (minSdk 26, target 34)
 Nyelv: Kotlin | 643 forrásfájl, ~125 200 sor (üres sorok nélkül), 104 csomag
 Menü: 578 bejegyzés, 435 menüművelet | Felület: 100% magyar
-Utolsó frissítés: 2026-09-28
+Utolsó frissítés: 2026-12-25
 
 KIADÁSI ÁLLAPOT:
-  A legutóbbi NYILVÁNOSAN kiadott verzió az 1.86.0 (2026-09-28). Benne van
+  A legutóbbi nyilvános verzió az 1.94.0 (versionCode 165, 2026-12-25). Újdonságai:
+  - Alkalmazásonként külön gesztusséma (Képernyőolvasó > Gesztusprofilok).
+  - Külső alkalmazásokban (pl. TikTok, Messenger) a fülek és gombok
+    megbízhatóbb felolvasása és aktiválása; a képernyő szövege soronként
+    bejárható és másolható.
+  - Bejövő SMS műveletei: Kód mutatása egy látónak, Feladó hívása, Feladó
+    felvétele a címjegyzékbe.
+  - Kő, papír, olló és Répa, nyuszi, pisztoly, gép ellen és online.
+  - Internetes kereső (Információ > Super Surf): fel-le lépked a találatok
+    között, jobbra megnyit; a cikkben jobbra ment jegyzetbe. Ha a kereső nem
+    enged be, ezt megmondja, és a Wikipédián keres.
+
+  KORÁBBI ÁLLAPOT (1.86.0, 2026-09-28):
+  Az 1.86.0-ban benne volt
   minden, ami az 1.85.0 óta elkészült: az 1.85.1–1.85.4 képernyőolvasó-
   javításai, a VÁSÁRLÁS menü az akciós újsággal (12 bolt, 4.9), a beszélő óra
   modul (3.14, 3.19), a néma módban mindig szóló emlékeztetők (3.20), Elena
