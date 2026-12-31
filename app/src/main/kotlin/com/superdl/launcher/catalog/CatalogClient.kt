@@ -142,7 +142,11 @@ object CatalogClient {
                 is Fetched.Fail -> return "A modul nem tölthető le: ${r.reason}"
             }
             // Ellenőrzés: tényleg értelmes JSON-t kaptunk?
-            JSONObject(text)
+            if (module.type == ModuleType.HANGADO) {
+                if (runCatching {
+                    com.superdl.launcher.games.hangado.HangCsomag.parse(module.id, text)
+                }.isFailure) return "Hibás Hangadó hangtémát kaptam. A korábbi változat megmaradt."
+            } else JSONObject(text)
 
             // ATOMI ÍRÁS. Előbb ideiglenes fájlba, aztán átnevezés.
             //

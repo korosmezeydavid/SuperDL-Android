@@ -91,7 +91,7 @@ enum class CatalogCategory(val label: String) {
 
         /** Melyik csoportba tartozik egy modul-típus? (tartalék) */
         fun of(type: ModuleType): CatalogCategory = when (type) {
-            ModuleType.QUIZ, ModuleType.WORD_GAME -> GAMES
+            ModuleType.QUIZ, ModuleType.WORD_GAME, ModuleType.HANGADO -> GAMES
             ModuleType.GUIDE -> LEARNING
             ModuleType.RADIO_PACK -> MEDIA
             ModuleType.RECIPES, ModuleType.TEXT_BANK -> EVERYDAY
@@ -107,6 +107,7 @@ enum class CatalogCategory(val label: String) {
 /** A támogatott modul-típusok. Mindegyikhez van "motor" a SuperDL-ben. */
 enum class ModuleType(val key: String, val label: String) {
     QUIZ("quiz", "kvíz játék"),
+    HANGADO("hangado", "Hangadó kismester hangtémája"),
     WORD_GAME("wordgame", "szójáték"),
     SOUND_THEME("soundtheme", "hangkészlet"),
     RADIO_PACK("radiopack", "rádiócsomag"),

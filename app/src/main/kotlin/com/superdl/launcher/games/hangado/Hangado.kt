@@ -2,10 +2,13 @@ package com.superdl.launcher.games.hangado
 
 import kotlin.math.sqrt
 
-enum class Tema(val cim: String, val hangok: List<String>) {
-    SZILVESZTER("Szilveszter", listOf("durr1","durr2","durr3","tuzijatek","robbanas","trombita","pezsgo","uj","buek")),
-    TUZ("Tűzijáték", listOf("tuzijatek","durr1","robbanas","durr2","durr3")),
-    BULI("Koccintás", listOf("pezsgo","trombita","uj","buek"))
+data class Tema(val cim: String, val hangok: List<String>, val modul: String? = null) {
+    companion object {
+        val SZILVESZTER = Tema("Szilveszter", listOf("durr1","durr2","durr3","tuzijatek","robbanas","trombita","pezsgo","uj","buek"))
+        val TUZ = Tema("Tűzijáték", listOf("tuzijatek","durr1","robbanas","durr2","durr3"))
+        val BULI = Tema("Koccintás", listOf("pezsgo","trombita","uj","buek"))
+        fun values() = listOf(SZILVESZTER, TUZ, BULI)
+    }
 }
 
 class HangSor(private val tema: Tema) {

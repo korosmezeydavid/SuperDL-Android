@@ -1,6 +1,6 @@
 # SuperDL — OLVASD EL ELŐSZÖR (AI asszisztensnek)
 
-> **2026-12-31 – Android 1.95.0 (166).** A Játékok menübe bekerült a Hangadó kismester. A Hangadó első három témája helyi, a katalógusból bővítés későbbi terv. Az Armor 24 telefonon a felhasználó megerősítette a Hangadó működését a debug változattal. Részletek a RELEASE_NOTES_1.95.0.md és a dokumentumok/hangado-kismester.md fájlban.
+> **2026-12-31 – Android 1.95.0 (166).** A Játékok menübe bekerült a Hangadó kismester. Három beépített témája mellett a katalógus hangado típusú csomagjait is beolvassa. Az első két ilyen csomag a Trombitátor és a Fingoda. Az Armor 24 telefonon a felhasználó megerősítette a beépített Hangadó működését a debug változattal. Részletek a RELEASE_NOTES_1.95.0.md és a dokumentumok/hangado-kismester.md fájlban.
 
 > **2026-12-25 – ANDROID 1.94.0 (165).** Alkalmazásonkénti gesztussémák; külső alkalmazások (TikTok, Messenger) láthatósága és aktiválása; képernyőszöveg listában és másolása; SMS-kód mutatása egy látónak, feladó hívása és mentése; Kő, papír, olló és Répa, nyuszi, pisztoly (gép ellen és online); az internetes kereső felismeri a robot-ellenőrzést, Wikipédia-tartalékkal, a találatok fel-le lapozhatók; podcast-letöltés tartalék tárhellyel és hibaokkal. 359 egységteszt hibátlan.
 

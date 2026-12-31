@@ -15,6 +15,10 @@ Játék közben jobbra egy következő hangot lehet kérni mozdítás nélkül i
 3. Ellenőrizd a szóbeli visszajelzést és a Kézi hang gombot képernyőolvasóval is. A telefon lezárásakor és a kezdőképernyőre visszatérve minden hang álljon le.
 4. Visszatérés után újra indítani kell a témát. Próbáld ki a két eltérő témát is, hogy az előző hangjai ne maradjanak bent.
 
+## Letölthető témák
+
+A mobil-katalogus.json fájlban a modul típusa hangado, kategóriája jatekok, minimális alkalmazásverziója 1.95.0. Az azonosító hangado- előtaggal kezdődik. A csomag UTF-8 JSON, mezői id, tipus, nev, verzio és hangok. A hangok listájába 2–24 rövid, Base64 formájú Ogg Vorbis minta kerül. Használj 32 kHz-es monó hangot, legfeljebb 5 másodperces mintákkal. A forrasok mezőben add meg a felvételek eredetét. A Katalógus menti az adatokat, a Hangadó megnyitáskor olvassa be a telepített témákat. A Hangadó képernyőjét újra meg kell nyitni, ha közben megváltozott a választék.
+
 ## A hangok eredete
 
 Az Őrjárat forrása a SuperDownloader/modules_src/jatekok/jatekok_mod/orjarat_hang mappa és a hozzá tartozó forrasok.txt. A hangok helye az Androidban az app/src/main/assets/hangado.

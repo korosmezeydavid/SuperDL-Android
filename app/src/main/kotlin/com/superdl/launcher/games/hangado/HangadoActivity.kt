@@ -10,6 +10,10 @@ import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import com.superdl.launcher.gestures.SwipeGestureListener
 import com.superdl.launcher.tts.TtsManager
+import com.superdl.launcher.catalog.CatalogStore
+import com.superdl.launcher.catalog.ModuleType
+import java.io.File
+import java.util.concurrent.Executors
 import kotlin.random.Random
 
 class HangadoActivity : AppCompatActivity(), SensorEventListener {
@@ -24,7 +28,9 @@ class HangadoActivity : AppCompatActivity(), SensorEventListener {
     private val betoltve = mutableSetOf<Int>()
     private val streamek = IntArray(5)
     private var slot = 0
-    private val temak = Tema.values()
+    private val temak = Tema.values().toMutableList()
+    private val io = Executors.newSingleThreadExecutor()
+    private var generacio = 0
     private var index = 0
     private var sor: HangSor? = null
     private var mozgas = Lendulet()
@@ -80,18 +86,69 @@ class HangadoActivity : AppCompatActivity(), SensorEventListener {
             override fun handleOnBackPressed() = vissza()
         })
         menu()
+        betolt()
+        io.execute {
+            val extra = CatalogStore.installedIds(this, ModuleType.HANGADO).sorted().mapNotNull { id ->
+                runCatching { csomag(id).tema }.getOrNull()
+            }
+            runOnUiThread { if (!isDestroyed) temak.addAll(extra) }
+        }
+    }
+
+    private fun csomag(id: String) = HangCsomag.parse(id, requireNotNull(CatalogStore.readModule(this,id)))
+
+    private fun betolt() {
+        val tema = temak[index]
+        val ticket = ++generacio
+        kesz = false
+        menu()
+        if (::pool.isInitialized) pool.release()
+        betoltve.clear()
+        mintak.clear()
         pool = SoundPool.Builder().setMaxStreams(streamek.size)
             .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()).build()
         pool.setOnLoadCompleteListener { _, id, status ->
-            if (isDestroyed) return@setOnLoadCompleteListener
+            if (isDestroyed || ticket != generacio) return@setOnLoadCompleteListener
             if (status == 0) betoltve.add(id)
-            if (betoltve.size == Tema.SZILVESZTER.hangok.size) {
+            if (betoltve.size == tema.hangok.size) {
                 kesz = true
                 menu()
             } else if (status != 0) hiba()
         }
-        for (nev in Tema.SZILVESZTER.hangok) {
+        val modul = tema.modul
+        if (modul != null) {
+            io.execute {
+                val fajlok = mutableListOf<File>()
+                val ok = runCatching {
+                    val pack = csomag(modul)
+                    require(pack.tema == tema)
+                    for (data in pack.mintak) {
+                        if (Thread.currentThread().isInterrupted) error("stop")
+                        val file = File.createTempFile("hangado-", ".ogg", cacheDir)
+                        fajlok.add(file)
+                        file.writeBytes(data)
+                    }
+                }.isSuccess
+                runOnUiThread {
+                    try {
+                        if (isDestroyed || ticket != generacio) return@runOnUiThread
+                        if (!ok) { hiba(); return@runOnUiThread }
+                        for ((i,file) in fajlok.withIndex()) {
+                            val id = runCatching {
+                                file.inputStream().use { pool.load(it.fd,0L,file.length(),1) }
+                            }.getOrDefault(0)
+                            if (id == 0) { hiba(); break }
+                            mintak[tema.hangok[i]] = id
+                        }
+                    } finally {
+                        fajlok.forEach { it.delete() }
+                    }
+                }
+            }
+            return
+        }
+        for (nev in tema.hangok) {
             val id = runCatching { assets.openFd("hangado/$nev.ogg").use { pool.load(it,1) } }.getOrDefault(0)
             if (id == 0) { hiba(); break }
             mintak[nev] = id
@@ -129,7 +186,7 @@ class HangadoActivity : AppCompatActivity(), SensorEventListener {
     private fun valaszt(delta: Int) {
         leallit()
         index = (index + delta + temak.size) % temak.size
-        menu()
+        betolt()
         tts.speak(temak[index].cim)
     }
 
@@ -200,6 +257,8 @@ class HangadoActivity : AppCompatActivity(), SensorEventListener {
     }
 
     override fun onDestroy() {
+        generacio++
+        io.shutdownNow()
         pool.release()
         tts.shutdown()
         super.onDestroy()
