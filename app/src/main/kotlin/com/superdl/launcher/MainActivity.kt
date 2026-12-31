@@ -3983,6 +3983,9 @@ class MainActivity : AppCompatActivity() {
                 tts.speak("Póker indítása.")
                 startActivity(Intent(this, PokerActivity::class.java))
             }
+            MenuAction.GAME_HANGADO -> {
+                startActivity(Intent(this, com.superdl.launcher.games.hangado.HangadoActivity::class.java))
+            }
             MenuAction.GAME_KPO -> {
                 startActivity(Intent(this, com.superdl.launcher.games.kpo.KpoActivity::class.java))
             }

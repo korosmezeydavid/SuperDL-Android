@@ -1692,6 +1692,14 @@ object HelpTexts {
                 "elkerülte a figyelmedet, a kör végén a mutatásnál újra hallod."
         ),
 
+        // ── HANGADÓ KISMESTER ──────────────────────────────────────────────────────
+        "game_hangado" to topic(
+            title = "Hangadó kismester",
+            purpose = "A telefonból szilveszteri zajkeltő lesz. A Szilveszter minden hangot kever. A Tűzijátékban rakéták és petárdák, a Koccintásban pezsgő, trombita és újévi kiáltások szólnak.",
+            start = "Kezdd kis hangerővel. Tartsd biztosan a telefont, egy kis csuklómozdulat is elég.",
+            gestures = "Fel és le témát váltasz, jobbra indítasz. Fordítsd vagy rázd a telefont bármelyik irányba. Gyorsabb mozdulatokkal egymásra torlódnak a hangok. Játék közben jobbra kézzel is megszólaltathatod. Balra leállítod, újra balra kilépsz.",
+            trouble = "Mozgásérzékelő nélkül is működik a Kézi hang gomb. Ha másik alkalmazásra váltasz, a buli leáll."
+        ),
         // ── KŐ, PAPÍR, OLLÓ (és Répa, nyuszi, pisztoly) ─────────────────────
         "game_kpo" to topic(
             title = "Kő, papír, olló szabályok",

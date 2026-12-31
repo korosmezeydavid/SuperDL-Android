@@ -30,8 +30,8 @@ android {
         applicationId "com.superdl.launcher"
         minSdk 26
         targetSdk 34
-        versionCode 165
-        versionName "1.94.0"
+        versionCode 166
+        versionName "1.95.0"
     }
 
     signingConfigs {

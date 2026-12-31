@@ -1,5 +1,7 @@
 # SuperDL — OLVASD EL ELŐSZÖR (AI asszisztensnek)
 
+> **2026-12-31 – Android 1.95.0 (166).** A Játékok menübe bekerült a Hangadó kismester. A Hangadó első három témája helyi, a katalógusból bővítés későbbi terv. Az Armor 24 telefonon a felhasználó megerősítette a Hangadó működését a debug változattal. Részletek a RELEASE_NOTES_1.95.0.md és a dokumentumok/hangado-kismester.md fájlban.
+
 > **2026-12-25 – ANDROID 1.94.0 (165).** Alkalmazásonkénti gesztussémák; külső alkalmazások (TikTok, Messenger) láthatósága és aktiválása; képernyőszöveg listában és másolása; SMS-kód mutatása egy látónak, feladó hívása és mentése; Kő, papír, olló és Répa, nyuszi, pisztoly (gép ellen és online); az internetes kereső felismeri a robot-ellenőrzést, Wikipédia-tartalékkal, a találatok fel-le lapozhatók; podcast-letöltés tartalék tárhellyel és hibaokkal. 359 egységteszt hibátlan.
 
 > **2026-11-29: KIADVA – Android 1.93.0 (versionCode 163).** A felhasználó kérte, hogy a működő Telegram kerüljön a nyilvános csomagba. GitHub: https://github.com/korosmezeydavid/SuperDL-Android/releases/tag/v1.93.0 . SHA-256: `f657162a4aa2d362eed5acf14acd12de1f492f257e7c59665d9389863993a8ca`. Aláíró ugyanaz. Az ARM64 `libtdjsonjava` benne van, a menüpont a `FEATURE_TELEGRAM` kapcsolóval. Az érintéses felfedezés hangja változatlan: feljebb magasabb, lejjebb mélyebb. Levéltervezet, nincs elküldve: `C:\Users\msn\Documents\2026nov28.txt`.

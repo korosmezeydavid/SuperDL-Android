@@ -354,6 +354,12 @@
             android:theme="@style/Theme.SuperDL" />
 
         <activity
+            android:name=".games.hangado.HangadoActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.SuperDL" />
+
+        <activity
             android:name=".games.kpo.KpoActivity"
             android:exported="false"
             android:screenOrientation="portrait"
